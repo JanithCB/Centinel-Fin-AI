@@ -132,6 +132,22 @@ export function getDisplayDomain(siteDomain: string): string {
   return trimmed.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
 }
 
+export function buildMerchantHomepageUrl(siteDomainOrUrl: string): { domain: string; homepageUrl: string } {
+  const display = getDisplayDomain(siteDomainOrUrl);
+  if (!display) {
+    return { domain: "Store", homepageUrl: "#" };
+  }
+  let host = display;
+  if (/^(cart|checkout|pay|billing)\./i.test(host)) {
+    host = host.replace(/^(cart|checkout|pay|billing)\./i, "");
+  }
+  const cleanDomain = host.replace(/^www\./i, "");
+  return {
+    domain: cleanDomain,
+    homepageUrl: `https://${host}`,
+  };
+}
+
 export function formatRelativeTime(isoString?: string): string {
   if (!isoString) return "Just now";
   try {

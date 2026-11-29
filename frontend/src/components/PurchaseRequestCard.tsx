@@ -1,7 +1,9 @@
 "use client";
 
+import { useMemo } from "react";
 import { PurchaseRequestDTO } from "@/lib/api-client";
 import {
+  buildMerchantHomepageUrl,
   buildSafeMerchantUrl,
   formatCurrencyAmount,
   formatRelativeTime,
@@ -33,34 +35,61 @@ export default function PurchaseRequestCard({
 
   // Parse multi-item Shopping Cart Manifest summaries (e.g. "007 First Light ($19.99) + Sea of Thieves ($8.39)")
   const rawItemName = (request.itemName || "").trim();
-  const cartSegments = rawItemName.includes(" + ")
-    ? rawItemName
-        .split(/\s+\+\s+/)
-        .map((seg) => seg.trim())
-        .filter(Boolean)
-        .map((seg, idx) => {
-          const priceMatch = seg.match(/^(.*?)\s*\(([$€£₹RsA-Z.\s]*\d+[.,]\d{2})\)\s*$/i);
-          const cleanTitle = priceMatch ? priceMatch[1].trim() : seg;
-          const itemPrice = priceMatch ? priceMatch[2].trim() : null;
-          const productUrl = resolveCartItemProductUrl(
-            cartLinks[idx],
-            cleanTitle,
-            request.siteDomain
-          );
-          return { title: cleanTitle, price: itemPrice, productUrl };
-        })
-    : [];
+  const cartSegments = useMemo(() => {
+    return rawItemName.includes(" + ")
+      ? rawItemName
+          .split(/\s+\+\s+/)
+          .map((seg) => seg.trim())
+          .filter(Boolean)
+          .map((seg, idx) => {
+            const priceMatch = seg.match(/^(.*?)\s*\(([$€£₹RsA-Z.\s]*\d+[.,]\d{2})\)\s*$/i);
+            const cleanTitle = priceMatch ? priceMatch[1].trim() : seg;
+            const itemPrice = priceMatch ? priceMatch[2].trim() : null;
+            const productUrl = resolveCartItemProductUrl(
+              cartLinks[idx],
+              cleanTitle,
+              request.siteDomain
+            );
+            return { title: cleanTitle, price: itemPrice, productUrl };
+          })
+      : [];
+  }, [rawItemName, cartLinks, request.siteDomain]);
+
   const isMultiItemCart = cartSegments.length > 1;
 
-  const displayDomain = getDisplayDomain(request.siteDomain);
-  // For 1-item requests or bottom merchant strip, prefer the direct product URL (never a session-private /cart URL)
+  // Extract all unique merchant stores involved in this request
+  const uniqueMerchants = useMemo(() => {
+    const map = new Map<string, { domain: string; homepageUrl: string }>();
+
+    const registerStore = (sourceUrlOrDomain?: string) => {
+      if (!sourceUrlOrDomain) return;
+      const { domain, homepageUrl } = buildMerchantHomepageUrl(sourceUrlOrDomain);
+      if (domain && domain !== "Store" && !map.has(domain)) {
+        map.set(domain, { domain, homepageUrl });
+      }
+    };
+
+    registerStore(request.siteDomain);
+    cartSegments.forEach((item) => {
+      if (item.productUrl) registerStore(item.productUrl);
+    });
+
+    if (map.size === 0) {
+      const fallbackDisplay = getDisplayDomain(request.siteDomain) || "Store";
+      const cleanFallback = fallbackDisplay.replace(/^www\./i, "");
+      map.set(cleanFallback, {
+        domain: cleanFallback,
+        homepageUrl: `https://${fallbackDisplay}`,
+      });
+    }
+
+    return Array.from(map.values());
+  }, [request.siteDomain, cartSegments]);
+
+  // Primary product link for single-item requests
   const primaryProductSource =
     cartLinks[0] ||
     (isMultiItemCart && cartSegments[0]?.productUrl ? cartSegments[0].productUrl : request.siteDomain);
-  const merchantUrl = buildSafeMerchantUrl(
-    primaryProductSource,
-    !isMultiItemCart ? rawItemName : undefined
-  );
 
   const childLabel = request.childName || `Child #${request.childId}`;
   const childInitial = childLabel.charAt(0).toUpperCase();
@@ -125,56 +154,73 @@ export default function PurchaseRequestCard({
                     Shopping Cart Order ({cartSegments.length} Items)
                   </h3>
                 </div>
-                <div className="bg-paper border-2 border-ink rounded-lg p-2.5 flex flex-col gap-1.5 shadow-[2px_2px_0px_#151515]">
-                  <div className="flex items-center justify-between">
+                <div className="bg-paper border-2 border-ink rounded-lg p-3 flex flex-col gap-2.5 shadow-[2px_2px_0px_#151515]">
+                  <div className="flex items-center justify-between pb-1 border-b border-ink/15">
                     <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-outline">
-                      Itemized Cart Manifest &bull; Click any item to inspect product page
+                      Itemized Cart Manifest &bull; Click any item to inspect direct product page
                     </span>
                   </div>
                   {cartSegments.map((item, idx) => (
                     <div
                       key={`${idx}-${item.title}`}
-                      className="flex items-center justify-between gap-2 bg-surface border border-ink/40 rounded px-2.5 py-1.5"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface border-2 border-ink/40 rounded-lg p-3 hover:border-ink hover:shadow-[2px_2px_0px_#151515] transition-all"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="px-1.5 py-0.5 bg-ink text-surface font-mono text-[10px] font-bold rounded-sm shrink-0">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <span className="px-2 py-0.5 bg-ink text-surface font-mono text-xs font-bold rounded-sm shrink-0 mt-0.5 shadow-[1px_1px_0px_#151515]">
                           {String(idx + 1).padStart(2, "0")}
                         </span>
-                        <a
-                          href={item.productUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-body-sm font-bold text-xs sm:text-sm text-ink hover:text-primary hover:underline truncate"
-                          title={`Inspect ${item.title} on ${displayDomain}`}
-                        >
-                          {item.title}
-                        </a>
+                        <div className="flex flex-col gap-1 min-w-0 flex-1">
+                          <a
+                            href={item.productUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-body-sm font-bold text-xs sm:text-sm text-ink hover:text-primary hover:underline break-words leading-relaxed"
+                            title={`Inspect ${item.title}`}
+                          >
+                            {item.title}
+                          </a>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <a
-                          href={item.productUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2 py-0.5 bg-sky/70 hover:bg-sky text-ink font-mono text-[10px] font-bold uppercase border border-ink rounded inline-flex items-center gap-1 shadow-[1px_1px_0px_#151515] transition-all"
-                          title={`Open ${item.title} product page in new tab`}
-                        >
-                          <span>VIEW ITEM</span>
-                          <span className="material-symbols-outlined text-[11px]">open_in_new</span>
-                        </a>
+
+                      <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-center pl-8 sm:pl-0">
                         {item.price && (
-                          <span className="font-mono font-bold text-xs text-ink bg-sun/60 border border-ink px-2 py-0.5 rounded shrink-0">
+                          <span className="font-mono font-bold text-xs sm:text-sm text-ink bg-sun/60 border-2 border-ink px-2.5 py-1 rounded shadow-[1px_1px_0px_#151515] shrink-0">
                             {item.price}
                           </span>
                         )}
+                        <a
+                          href={item.productUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 bg-sky hover:bg-sky/80 text-ink font-mono text-xs font-bold uppercase border-2 border-ink rounded shadow-[2px_2px_0px_#151515] hover:translate-x-[1px] hover:translate-y-[1px] active:translate-x-[2px] active:translate-y-[2px] transition-all inline-flex items-center gap-1.5 shrink-0"
+                          title={`Open ${item.title} product page in new tab`}
+                        >
+                          <span>VIEW ITEM</span>
+                          <span className="material-symbols-outlined text-[13px]">open_in_new</span>
+                        </a>
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
             ) : (
-              <h3 className="font-headline-sm font-bold text-ink text-lg leading-snug break-words">
-                {request.itemName}
-              </h3>
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mt-1">
+                <h3 className="font-headline-sm font-bold text-ink text-base sm:text-lg leading-snug break-words flex-1">
+                  {request.itemName}
+                </h3>
+                {primaryProductSource && (
+                  <a
+                    href={buildSafeMerchantUrl(primaryProductSource, rawItemName)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-1.5 bg-sky hover:bg-sky/80 text-ink font-mono text-xs font-bold uppercase border-2 border-ink rounded shadow-[2px_2px_0px_#151515] hover:translate-x-[1px] hover:translate-y-[1px] active:translate-x-[2px] active:translate-y-[2px] transition-all inline-flex items-center gap-1.5 shrink-0 self-start"
+                    title={`Open product page in new tab`}
+                  >
+                    <span>VIEW PRODUCT</span>
+                    <span className="material-symbols-outlined text-[13px]">open_in_new</span>
+                  </a>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -190,42 +236,54 @@ export default function PurchaseRequestCard({
         </div>
       </div>
 
-      {/* Clickable Merchant Verification Strip */}
+      {/* Merchant Store(s) Homepage Verification Strip */}
       <div className="p-3 bg-paper rounded-lg border-2 border-ink/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded bg-sky/40 border-2 border-ink flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded bg-sky/30 border-2 border-ink flex items-center justify-center shrink-0 shadow-[1px_1px_0px_#151515]">
             <span className="material-symbols-outlined text-base text-ink">storefront</span>
           </div>
           <div className="flex flex-col min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="font-mono font-bold text-xs text-ink truncate">
-                {displayDomain || request.siteDomain}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono font-bold text-xs text-ink uppercase tracking-wider">
+                {uniqueMerchants.length > 1 ? "Merchant Storefronts" : "Merchant Store"}
               </span>
               <span className="font-caption text-[10px] text-outline hidden sm:inline">
-                &bull; Verify product legitimacy before authorizing payment
+                &bull; Official storefront homepage &bull; Safe domain verification
               </span>
             </div>
-            <a
-              href={merchantUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-mono text-[11px] text-primary hover:underline truncate"
-              title={merchantUrl}
-            >
-              {merchantUrl}
-            </a>
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+              {uniqueMerchants.map((m) => (
+                <a
+                  key={m.domain}
+                  href={m.homepageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-xs text-primary font-bold hover:underline inline-flex items-center gap-1"
+                  title={`Open ${m.domain} homepage in new tab`}
+                >
+                  <span>{m.domain}</span>
+                  <span className="material-symbols-outlined text-[12px]">open_in_new</span>
+                </a>
+              ))}
+            </div>
           </div>
         </div>
 
-        <a
-          href={merchantUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="px-3.5 py-2 bg-sky text-ink font-bold text-xs uppercase tracking-wider rounded border-2 border-ink shadow-[2px_2px_0px_#151515] hover:translate-x-[1px] hover:translate-y-[1px] hover:brightness-105 transition-all inline-flex items-center justify-center gap-1.5 shrink-0"
-        >
-          <span className="material-symbols-outlined text-sm">open_in_new</span>
-          <span>Visit Merchant ({displayDomain || request.siteDomain})</span>
-        </a>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {uniqueMerchants.map((m) => (
+            <a
+              key={m.domain}
+              href={m.homepageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 bg-sky text-ink font-bold text-xs uppercase tracking-wider rounded border-2 border-ink shadow-[2px_2px_0px_#151515] hover:translate-x-[1px] hover:translate-y-[1px] hover:brightness-105 active:translate-x-[2px] active:translate-y-[2px] transition-all inline-flex items-center justify-center gap-1.5"
+              title={`Visit ${m.domain} official homepage`}
+            >
+              <span className="material-symbols-outlined text-sm">open_in_new</span>
+              <span>Visit Merchant ({m.domain})</span>
+            </a>
+          ))}
+        </div>
       </div>
 
       {/* Child Justification Speech Bubble */}
