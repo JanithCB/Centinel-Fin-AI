@@ -84,6 +84,8 @@ public class PurchaseRequestService {
             return mapToDTO(existingPending.get());
         }
 
+        String normalizedNote = (dto.getNote() != null && !dto.getNote().isBlank()) ? dto.getNote().trim() : null;
+
         PurchaseRequest request = new PurchaseRequest(
                 family,
                 child,
@@ -92,7 +94,7 @@ public class PurchaseRequestService {
                 dto.getAmount(),
                 dto.getCurrency(),
                 dto.getCategory(),
-                dto.getNote()
+                normalizedNote
         );
         request.setIdempotencyHash(idempotencyHash);
 

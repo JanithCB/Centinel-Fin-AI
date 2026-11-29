@@ -256,7 +256,7 @@ function inferCategoryFromHostname(hostname) {
   return "SHOPPING";
 }
 
-const EXTENSION_BUILD_ID = "pg-universal-v3.1";
+const EXTENSION_BUILD_ID = "pg-universal-v3.2";
 
 function getRootStoreDomain(hostnameOrUrl) {
   let host = String(hostnameOrUrl || "").toLowerCase().trim();
@@ -1165,11 +1165,6 @@ async function handleActiveCartSubmit() {
   }
 
   const note = (cartRequestNote ? cartRequestNote.value : "").trim();
-  if (!note) {
-    showActiveCartAlert("Please enter a short note for your parent explaining why you want to buy these items.", "error");
-    if (cartRequestNote) cartRequestNote.focus();
-    return;
-  }
 
   submitActiveCartBtn.disabled = true;
   submitActiveCartBtn.textContent = "SENDING CART TO PARENT...";
@@ -1188,8 +1183,8 @@ async function handleActiveCartSubmit() {
 
     const links = currentActiveCartItems.map((i) => i.productUrl).filter(Boolean);
     const enrichedNote = links.length > 0
-      ? `${note}\n[CART_LINKS]${links.join("|")}[/CART_LINKS]`
-      : note;
+      ? (note ? `${note}\n[CART_LINKS]${links.join("|")}[/CART_LINKS]` : `[CART_LINKS]${links.join("|")}[/CART_LINKS]`)
+      : (note || null);
 
     let primarySiteTarget = currentTabInfo.url || currentTabInfo.domain || "online-store";
     if (primarySiteTarget.length > 250) {
@@ -1607,11 +1602,6 @@ async function handleComboPurchaseSubmit() {
   }
 
   const note = (comboReasonInput ? comboReasonInput.value : "").trim();
-  if (!note) {
-    showComboAlert("Please enter a short note for your parent explaining this combo.", "error");
-    if (comboReasonInput) comboReasonInput.focus();
-    return;
-  }
 
   submitComboRequestBtn.disabled = true;
   submitComboRequestBtn.textContent = "SENDING COMBO TO PARENT...";
@@ -1624,8 +1614,8 @@ async function handleComboPurchaseSubmit() {
 
     const enrichedNote =
       summary.itemLinks.length > 0
-        ? `${note}\n[CART_LINKS]${summary.itemLinks.join("|")}[/CART_LINKS]`
-        : note;
+        ? (note ? `${note}\n[CART_LINKS]${summary.itemLinks.join("|")}[/CART_LINKS]` : `[CART_LINKS]${summary.itemLinks.join("|")}[/CART_LINKS]`)
+        : (note || null);
 
     const category = selectedItems[0].category || "SHOPPING";
     const idempotencyRaw = `${childSession.email || "child"}:${primarySiteTarget}:${summary.comboTitle.toLowerCase()}:${summary.totalAmount.toFixed(2)}:${summary.currency}`;
@@ -1911,12 +1901,6 @@ async function handlePurchaseSubmit(e) {
     return;
   }
 
-  if (!note) {
-    showAlert("Please fill in a short note for your parent.", "error");
-    reasonInput.focus();
-    return;
-  }
-
   const amount = parseFloat(amountStr);
   if (isNaN(amount) || amount <= 0) {
     showAlert("Please enter a valid price greater than 0.", "error");
@@ -1942,7 +1926,7 @@ async function handlePurchaseSubmit(e) {
       amount: amount,
       currency: currency,
       category: category,
-      note: note
+      note: note || null
     };
 
     const response = await fetch(`${CONFIG.apiBaseUrl}/purchase-requests`, {

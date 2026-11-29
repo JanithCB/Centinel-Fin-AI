@@ -22,10 +22,10 @@ public class PurchaseRequest {
     @JoinColumn(name = "child_id", nullable = false)
     private User child;
 
-    @Column(name = "site_domain")
+    @Column(name = "site_domain", length = 500)
     private String siteDomain;
 
-    @Column(name = "item_name")
+    @Column(name = "item_name", columnDefinition = "TEXT")
     private String itemName;
 
     @Column(name = "amount", precision = 19, scale = 4)
@@ -37,7 +37,7 @@ public class PurchaseRequest {
     @Column(name = "category")
     private String category;
 
-    @Column(name = "note")
+    @Column(name = "note", columnDefinition = "TEXT")
     private String note;
 
     @Enumerated(EnumType.STRING)
