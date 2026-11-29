@@ -647,8 +647,8 @@
         shortLabel: "CLIENT & EXT",
         cw1Short: "ACP-1 · ENC-1 · VULN-1",
         displayName: "Client Tier: Parent Portal & Child Extension",
-        tagline: "Next.js 16 Parent Dashboard + Manifest V3 Dual-Stage DOM Lock",
-        plainSummary: "Parents manage child accounts, monitor spending tallies, inspect clean merchant URLs, and approve purchase requests in a dedicated Approvals Center with real-time cryptographic proof verification. Meanwhile, the Child Chrome Extension intercepts e-commerce purchases with a dual-stage DOM lock on Add to Cart and Checkout buttons, automatically verifies the backend RSA-2048 digital signature via client-side WebCrypto, and seamlessly auto-unlocks upon approval.",
+        tagline: "Next.js 16 Parent Portal + Manifest V3 Universal Cart-Gate & Anti-Tamper Extension",
+        plainSummary: "Parents review single and multi-item Cart Manifest requests in the Approvals Center with clickable per-item product links and a live RSA-2048 Cryptographic Proof Modal. Meanwhile, the Manifest V3 Chrome Extension uses a 5-tier universal scraper (multi-currency & regional TLD inference), leaves Add-to-Cart frictionless while capturing canonical product URLs silently, locks Instant-Buy buttons and /cart checkout gates fail-closed, and verifies RSA-2048 approvals via zero-fallback WebCrypto before unlocking.",
         status: "operational",
         accentHex: "#B9A7FF",
         color: 0xB9A7FF,
@@ -659,36 +659,41 @@
         cw1: {
           acp: "ACP-1: Supabase OAuth2 Session Gate & Role-Aware Guard (ROLE_PARENT vs ROLE_CHILD)",
           fw: "FW-1: Edge Reverse Proxy + Strict Browser Content-Security-Policy (CSP)",
-          enc: "ENC-1: HTTPS / TLS 1.3 In-Transit + WebCrypto API RSA-2048 Client Verification",
-          vuln: "VULN-1: Cross-Site Scripting (XSS), Clickjacking & Child Checkout Bypass",
-          algo: "WebCrypto API (crypto.subtle.verify RSA-2048 SHA-256 signature on approved purchase contract)",
-          proto: "TLS 1.3 (ECDHE), HSTS, CSP, X-Frame-Options: DENY, SameSite=Strict Cookies",
-          sys: "Browser DOM Sandbox + Isolated Chrome Extension Manifest V3 Background Service Worker"
+          enc: "ENC-1: HTTPS / TLS 1.3 In-Transit + Zero-Fallback WebCrypto RSA-2048 Verification",
+          vuln: "VULN-1: Checkout Tampering, Cart Item Substitution, Price Manipulation & Clickjacking",
+          algo: "WebCrypto API (crypto.subtle.verify RSASSA-PKCS1-v1_5 / SHA-256) + 4-Layer Anti-Tamper & Item/Amount Matching",
+          proto: "TLS 1.3 (ECDHE), HSTS, CSP, X-Frame-Options: DENY, Background Service Worker Relay",
+          sys: "Browser DOM Sandbox + Manifest V3 Service Worker Auto-Sync (24h Approval Window)"
         },
         files: [
           "frontend/src/app/dashboard/page.tsx",
           "frontend/src/app/dashboard/approvals/page.tsx",
-          "frontend/src/components/approvals/RSASignatureModal.tsx",
-          "frontend/src/components/dashboard/AddChildModal.tsx",
+          "frontend/src/components/PurchaseRequestCard.tsx",
+          "frontend/src/components/CryptographicProofModal.tsx",
+          "frontend/src/components/AddChildModal.tsx",
+          "frontend/src/lib/format-utils.ts",
           "chrome-extension/manifest.json",
           "chrome-extension/content.js",
+          "chrome-extension/crypto-verifier.js",
           "chrome-extension/background.js",
-          "chrome-extension/popup.html"
+          "chrome-extension/popup.html",
+          "chrome-extension/popup.js"
         ],
         metrics: {
-          "Parent Dashboard": "Next.js 16 (Approvals Center + Proof Modal)",
-          "Child Extension": "Manifest V3 Dual-Stage Lock",
-          "Client Crypto": "WebCrypto API (crypto.subtle RSA-2048)",
-          "Store Scraper": "Steam, Amazon & E-Commerce Cart/Checkout"
+          "Parent Portal": "Next.js 16 (Cart Manifest + Proof Modal)",
+          "Child Extension": "Manifest V3 (5-Tier Universal Scraper)",
+          "Client Crypto": "WebCrypto RSA-2048 (Zero-Fallback)",
+          "Anti-Tamper Gate": "Fail-Closed Cart Limit + Item Integrity"
         },
         boundary: "Untrusted Client Browser DOM -> Edge L3 Router -> Firewall FW-1",
-        inputs: "Child E-Commerce Checkout Attempt, Parent Approval Decision, Bearer JWT",
-        outputs: "Signed Purchase Request (POST /api/v1/purchase-requests), WebCrypto Unlock Event",
+        inputs: "5-Tier Scraped Product/Cart Manifest, Child Combo Requests, Parent Approval Decision, Bearer JWT",
+        outputs: "Canonical Purchase Request (POST /api/v1/purchase-requests), Cryptographically Verified Checkout Unlock",
         controls: [
-          { name: "Next.js Middleware & Auth Gate", status: "operational", desc: "Intercepts unauthenticated routes and enforces session validity before rendering." },
-          { name: "Dedicated Approvals Center", status: "operational", desc: "Real-time queue with status filters and RSASignatureModal cryptographic proof viewer." },
-          { name: "Multi-Option Store Scraper", status: "operational", desc: "Scrapes items, package variants, currencies, and exact prices across Steam and retail stores." },
-          { name: "Dual-Stage DOM Lock & WebCrypto Verifier", status: "operational", desc: "Locks Add to Cart and Checkout buttons, verifies RSA-2048 backend signature, and auto-unlocks." }
+          { name: "5-Tier Universal E-Commerce Scraper", status: "operational", desc: "Extracts editions, variants, discounts, and regional TLD currencies (USD, LKR, GBP, EUR, INR) via Steam, Buy-Box DOM, JSON-LD, OpenGraph, and visual heuristics." },
+          { name: "Smart Cart Gate & Instant-Buy Lock", status: "operational", desc: "Keeps Add-to-Cart unlocked while silently capturing product URLs, locks Buy Now/Pay Now on product pages, and enforces a fail-closed price & item-integrity gate on /cart." },
+          { name: "4-Layer Anti-Tamper & WebCrypto Verifier", status: "operational", desc: "Validates RSA-2048 signatures via crypto.subtle with zero fallback bypass, checking amount ceiling, exact item/edition match, canonical URL path, and 24-hour expiration." },
+          { name: "3-Tab Saved Combo Cart & Cart Manifest", status: "operational", desc: "Reconciles live /cart DOM rows against captured product URLs and supports multi-item Saved Combo requests with universal store cart routing." },
+          { name: "Parent Approvals & Per-Item Link Resolver", status: "operational", desc: "Renders multi-item Cart Manifests with safe clickable per-item product links (blocking session-private /cart URLs) and live CryptographicProofModal verification." }
         ]
       },
       fw_edge: {
@@ -718,8 +723,8 @@
           sys: "Servlet Filter executes before Spring Security DispatcherServlet handles payload"
         },
         files: [
-          "src/main/java/com/centinel/finai/security/IntrusionDetectionFilter.java",
-          "src/main/java/com/centinel/finai/common/WebMvcConfig.java",
+          "src/main/java/com/centinel/finai/config/WebMvcConfig.java",
+          "src/main/java/com/centinel/finai/config/RequestLoggingFilter.java",
           "src/main/java/com/centinel/finai/common/SecurityConfig.java"
         ],
         metrics: {
@@ -793,7 +798,7 @@
         cw1Short: "ACP-3 · ENC-3 · VULN-3",
         displayName: "Core Security Fortress: Spring Boot 3 Resource Server",
         tagline: "OAuth2 JWKS Validator, RBAC, AES-256-GCM Field Encryption & RSA-2048 Signer",
-        plainSummary: "The central zero-trust hub of Centinel Fin AI. Enforces strict purchase request contracts, computes SHA-256 idempotency hashes to prevent duplicate orders, verifies Supabase JWT signatures, authorizes decisions via database-backed parent roles, signs approved contracts using RSA-2048 (SHA256withRSA), publishes public keys via discovery endpoint, masks sensitive PANs/URLs, and encrypts database attributes with AES-256-GCM.",
+        plainSummary: "The central zero-trust hub of Centinel Fin AI. Enforces strict purchase request contracts, computes item-aware SHA-256 idempotency hashes (childId + domain + itemName + amount + currency) to block duplicate spam without colliding distinct items, verifies Supabase JWTs and DB-authoritative parent roles, signs approved contracts with RSA-2048 (SHA256withRSA), publishes SPKI public keys for client verification, and sanitizes merchant URLs by stripping tracking/cart paths while preserving safe product/variant IDs.",
         status: "operational",
         accentHex: "#8EF0C0",
         color: 0x8EF0C0,
@@ -811,28 +816,27 @@
           sys: "IntrusionDetectionFilter (Blocks SQLi/XSS & floods with HTTP 403/429)"
         },
         files: [
-          "src/main/java/com/centinel/finai/service/PurchaseRequestService.java",
+          "src/main/java/com/centinel/finai/purchase/PurchaseRequestService.java",
+          "src/main/java/com/centinel/finai/purchase/PurchaseRequestController.java",
           "src/main/java/com/centinel/finai/security/RsaSignatureService.java",
-          "src/main/java/com/centinel/finai/security/AesEncryptionService.java",
-          "src/main/java/com/centinel/finai/security/SensitiveDataMaskingService.java",
-          "src/main/java/com/centinel/finai/controller/SecurityController.java",
+          "src/main/java/com/centinel/finai/security/SecurityController.java",
+          "src/main/java/com/centinel/finai/service/SensitiveDataMaskingService.java",
           "src/main/java/com/centinel/finai/common/SecurityConfig.java"
         ],
         metrics: {
           "Digital Signature": "RSA-2048 (SHA256withRSA)",
           "Key Discovery": "GET /api/v1/security/public-key",
-          "Idempotency Engine": "SHA-256 Contract Digest",
-          "Automated Test Suite": "130+ Passing JUnit 5 Tests"
+          "Idempotency Engine": "Item-Aware SHA-256 Digest",
+          "URL Sanitizer": "Safe Variant IDs Kept / Trackers Stripped"
         },
         boundary: "Edge Firewall FW-1 -> Spring Security Filter Chain -> Internal Domain Services",
         inputs: "Authenticated Bearer JWT Requests, Webhook Ingestion Entities, Purchase Submissions",
         outputs: "Cryptographically Signed Purchase Tokens, Encrypted Transactions, Audit Logs",
         controls: [
           { name: "OAuth2 JWKS & RBAC Gate", status: "operational", desc: "Verifies Supabase JWT signatures and enforces authoritative ROLE_PARENT vs ROLE_CHILD roles." },
-          { name: "Purchase Contract & Idempotency Engine", status: "operational", desc: "Validates canonical JSON contracts and computes SHA-256 hashes to block duplicate requests." },
-          { name: "RSA-2048 Approval Signer", status: "operational", desc: "Signs approved purchase contracts with SHA256withRSA and publishes public key endpoint." },
-          { name: "AES-256-GCM Field Encryption", status: "operational", desc: "Encrypts sensitive data columns at rest using 96-bit SecureRandom IV and 128-bit auth tags." },
-          { name: "Sensitive Data Masking Sieve", status: "operational", desc: "Detects and redacts card PANs with Luhn algorithm while preserving safe merchant paths." }
+          { name: "Item-Aware SHA-256 Idempotency Engine", status: "operational", desc: "Hashes childId, domain, normalized itemName, amount, and currency to block duplicate spam while allowing distinct same-price items." },
+          { name: "RSA-2048 Approval Signer & Key Discovery", status: "operational", desc: "Signs approved purchase contracts with SHA256withRSA and exposes SPKI public key at /api/v1/security/public-key." },
+          { name: "Smart URL & Luhn PAN Privacy Masking", status: "operational", desc: "Redacts Luhn-valid card PANs, strips noisy tracking params and session-private /cart paths, and preserves safe product/variant IDs for parent review." }
         ]
       },
       ai_engine: {
@@ -863,8 +867,8 @@
         },
         files: [
           "src/main/java/com/centinel/finai/service/SensitiveDataMaskingService.java",
-          "src/main/java/com/centinel/finai/service/TransactionCategorizerService.java",
-          "src/main/java/com/centinel/finai/service/GeminiAiService.java"
+          "src/main/java/com/centinel/finai/service/MerchantCategorizationService.java",
+          "src/main/java/com/centinel/finai/util/MaskingUtils.java"
         ],
         metrics: {
           "Pre-LLM Masking": "Luhn Checksum Algorithm (100% PII Strip)",
@@ -908,8 +912,7 @@
           sys: "Zero-Trust Subnet Isolation: Public internet ingress to DB subnet is dropped"
         },
         files: [
-          "src/main/resources/application.properties",
-          "src/main/java/com/centinel/finai/common/DataSourceConfig.java"
+          "src/main/resources/application.properties"
         ],
         metrics: {
           "PostgreSQL Port": "5432 (Non-Public, VPC Only)",
@@ -953,10 +956,10 @@
           sys: "3-2-1 Automated Encrypted Disaster Recovery Backups (automated_encrypted_backup.py)"
         },
         files: [
-          "src/main/java/com/centinel/finai/repository/PurchaseRequestRepository.java",
+          "src/main/java/com/centinel/finai/purchase/PurchaseRequestRepository.java",
           "src/main/java/com/centinel/finai/repository/TransactionRepository.java",
-          "src/main/resources/db/migration/V1__schema.sql",
-          "security_ops/automated_encrypted_backup.py"
+          "src/main/resources/db/migration/V5__create_purchase_requests.sql",
+          "src/main/resources/db/migration/V8__add_security_fields_to_purchase_requests.sql"
         ],
         metrics: {
           "Database Engine": "PostgreSQL 15+ (Supabase Vault)",
@@ -2217,7 +2220,7 @@
       const banner = document.getElementById('sim-status-banner');
       const dot = document.getElementById('telemetry-dot');
       if (mode === 'approval') {
-        banner.innerText = "FLOW A: CHILD CHECKOUT LOCK -> FW-1 -> CORE -> PARENT APPROVAL CENTER -> RSA-2048 SIGN -> WEBCRYPTO CLIENT UNLOCK";
+        banner.innerText = "FLOW A: 5-TIER SCRAPER & CART GATE LOCK -> FW-1 -> CORE (ITEM-HASH + RSA-2048 SIGN) -> PARENT APPROVALS -> WEBCRYPTO ZERO-FALLBACK UNLOCK";
         dot.style.background = '#B9A7FF';
       } else if (mode === 'webhook') {
         banner.innerText = "FLOW B: N8N BANK WEBHOOK (HMAC) -> FW-1 -> CORE DEDUP -> LUHN PII MASK -> GEMINI 3.8 FLASH -> POSTGRES VAULT";
