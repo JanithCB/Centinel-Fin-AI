@@ -87,6 +87,8 @@ let currentTabInfo = {
   domain: "",
   title: "",
   isCartOrCheckout: false,
+  extractionConfidence: "LOW",
+  extractionSource: "NONE",
   detectedOptions: [],
   selectedProductUrl: null,
   selectedDiscountPct: null,
@@ -295,11 +297,11 @@ function isCartOrCheckoutUrl(urlString) {
     ) {
       return false;
     }
-    if (/^(cart|checkout|pay|billing)\./i.test(host)) {
+    if (/^(cart|checkout|pay|billing|cashier|order)\./i.test(host)) {
       return true;
     }
     if (
-      /\/(cart|shopping-cart|viewcart|basket|bag|trolley|checkout|checkouts|onepagecheckout|shipping|payment|order-review|place-order)(\/|$)/i.test(
+      /\/(cart|shopping-cart|shoppingcart|shopcart|mycart|viewcart|basket|bag|trolley|checkout|checkouts|onepagecheckout|shipping|payment|payments|pay|cashier|billing|order-review|place-order|confirm-order|confirmorder|order-confirm|buynow)(\/|\.html?|\.php|\.aspx?|$)/i.test(
         pathname
       )
     ) {
@@ -308,8 +310,15 @@ function isCartOrCheckoutUrl(urlString) {
     if (
       pathname.includes("/gp/cart") ||
       pathname.includes("/gp/buy") ||
+      pathname.includes("/p/shoppingcart") ||
+      pathname.includes("/trade/confirm") ||
+      pathname.includes("/buy/confirm") ||
+      pathname.includes("/order/confirm") ||
+      pathname.includes("/order/checkout") ||
       search.includes("route=checkout") ||
       search.includes("page=cart") ||
+      search.includes("view=cart") ||
+      search.includes("ct=cart") ||
       search.includes("step=contact_information") ||
       search.includes("step=shipping") ||
       search.includes("step=payment")
@@ -704,6 +713,10 @@ async function detectActiveTab(forceRescan = false) {
     if (extraction && typeof extraction.isCartOrCheckout === "boolean") {
       currentTabInfo.isCartOrCheckout = extraction.isCartOrCheckout;
     }
+    currentTabInfo.extractionConfidence =
+      extraction && extraction.extractionConfidence ? extraction.extractionConfidence : "LOW";
+    currentTabInfo.extractionSource =
+      extraction && extraction.extractionSource ? extraction.extractionSource : "NONE";
     if (extraction && extraction.storeCartUrl) {
       currentTabInfo.storeCartUrl = extraction.storeCartUrl;
     }
@@ -974,23 +987,33 @@ async function renderActiveCartView(domain, liveCartTotal, liveCurrency, extract
     }
     domainItems = [];
   } else if (liveRows.length > 0) {
-    const matchedLedger = domainItems.filter((ledgerItem) =>
-      liveRows.some((row) => doCartTitlesMatch(row.title, ledgerItem.title))
-    );
-    const uncapturedLiveRows = liveRows
-      .filter((row) => !matchedLedger.some((m) => doCartTitlesMatch(row.title, m.title)))
-      .map((row, i) => ({
-        id: "live_row_" + Date.now() + "_" + i,
-        title: row.title,
-        amount: row.amount,
-        currency: row.currency || liveCurrency || "USD",
-        productUrl: row.productUrl || null,
-        domain: domain,
-        addedAt: Date.now()
-      }));
+    const isNoisyLedgerTitle = (title) => {
+      const norm = String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const brand = (rootDomain || "").split(".")[0].replace(/[^a-z0-9]/g, "");
+      return !norm || norm === brand || norm.startsWith("results for ") || norm === "shopping cart";
+    };
 
-    const reconciled = [...matchedLedger, ...uncapturedLiveRows];
-    if (reconciled.length !== domainItems.length) {
+    const cleanDomainLedger = domainItems.filter((item) => !isNoisyLedgerTitle(item.title));
+    const reconciled = liveRows.map((row, i) => {
+      const existing = cleanDomainLedger.find((ledgerItem) => doCartTitlesMatch(row.title, ledgerItem.title));
+      const resolvedAmount =
+        typeof row.amount === "number" && row.amount > 0
+          ? row.amount
+          : (existing && typeof existing.amount === "number" ? existing.amount : null);
+      return {
+        id: existing ? existing.id : ("live_row_" + Date.now() + "_" + i),
+        title: row.title,
+        amount: resolvedAmount,
+        currency: row.currency || (existing && existing.currency) || liveCurrency || "USD",
+        productUrl: row.productUrl || (existing && existing.productUrl) || null,
+        domain: domain,
+        addedAt: existing ? existing.addedAt : Date.now()
+      };
+    });
+
+    const sig = (list) =>
+      list.map((x) => `${x.title}|${x.amount || 0}|${x.productUrl || ""}`).join(";;");
+    if (sig(reconciled) !== sig(domainItems)) {
       const otherDomains = allLedger.filter((i) => !isSameDomain(i.domain));
       await saveCartLedger([...otherDomains, ...reconciled]);
     }

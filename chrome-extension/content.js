@@ -86,6 +86,11 @@
       return null;
     }
 
+    // Reject bare split-span decimal fragments like ".67" or ",99"
+    if (/^[.,]\d{1,2}$/.test(text)) {
+      return null;
+    }
+
     let currency = fallbackCurrency || "USD";
     let hasExplicitCurrency = Boolean(fallbackCurrency);
 
@@ -142,68 +147,152 @@
     };
   }
 
-  // Helper: Parse active final price from a container (ignoring strikethrough original prices)
+  function isStrikethroughOrOriginalPriceEl(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (
+      el.closest &&
+      el.closest(
+        "del, s, strike, [class*='original' i], [class*='strike' i], [class*='was-price' i], [class*='old-price' i], [data-a-strike='true']"
+      )
+    ) {
+      return true;
+    }
+    const cls = typeof el.className === "string" ? el.className.toLowerCase() : "";
+    if (cls.includes("original") || cls.includes("strike") || cls.includes("discount_original")) {
+      return true;
+    }
+    try {
+      if (typeof window.getComputedStyle === "function") {
+        const style = window.getComputedStyle(el);
+        const td = (style.textDecoration || style.textDecorationLine || "").toLowerCase();
+        if (td.includes("line-through")) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  // Helper: Stitch split inline price fragments (e.g. <span>Rs.</span><span>9,847</span><span>.67</span>)
+  // while strictly skipping strikethrough / original-price elements
+  function collectStitchedNonStrikeText(containerEl) {
+    if (!containerEl) return "";
+    const parts = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const val = String(node.nodeValue || "").replace(/[\u00A0\u200B-\u200D\uFEFF]/g, " ");
+        if (val.trim()) parts.push(val);
+        return;
+      }
+      if (node.nodeType === 1) {
+        if (isStrikethroughOrOriginalPriceEl(node)) return;
+        const tag = (node.tagName || "").toUpperCase();
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "SVG" || tag === "NOSCRIPT") return;
+        const nodes = node.childNodes && node.childNodes.length > 0 ? node.childNodes : node.children;
+        if (nodes && nodes.length > 0) {
+          for (const child of nodes) walk(child);
+        } else if (node.textContent && node.textContent.trim()) {
+          parts.push(node.textContent);
+        }
+      }
+    };
+
+    const topNodes =
+      containerEl.childNodes && containerEl.childNodes.length > 0
+        ? containerEl.childNodes
+        : containerEl.children;
+    if (topNodes && topNodes.length > 0) {
+      for (const child of topNodes) walk(child);
+    } else {
+      parts.push(containerEl.textContent || "");
+    }
+
+    return parts
+      .join(" ")
+      .replace(/\s+/g, " ")
+      // Rejoin split decimals/thousands across sibling spans: "9,847 . 67" -> "9,847.67", "9 , 847" -> "9,847"
+      .replace(/(\d)\s*([.,])\s*(\d)/g, "$1$2$3")
+      .replace(/([$€£₹¥])\s+(\d)/g, "$1$2")
+      .trim();
+  }
+
+  // Helper: Parse active final price from a container (ignoring strikethrough original prices & stitching split spans)
   function extractActivePriceFromBox(containerEl, metaCurrencyHint) {
     if (!containerEl) return null;
 
-    const specificFinal = containerEl.querySelector(
-      ".discount_final_price, .game_purchase_price.price, .price-item--sale, .a-price:not([data-a-strike='true']) .a-offscreen, ins .amount"
-    );
+    const specificFinal = containerEl.querySelector
+      ? containerEl.querySelector(
+          ".discount_final_price, .game_purchase_price.price, .price-item--sale, .a-price:not([data-a-strike='true']) .a-offscreen, ins .amount"
+        )
+      : null;
     if (specificFinal) {
-      const parsed = parsePriceText(specificFinal.textContent, metaCurrencyHint);
+      const parsed = parsePriceText(collectStitchedNonStrikeText(specificFinal) || specificFinal.textContent, metaCurrencyHint);
       if (parsed && parsed.amount > 0) return parsed;
     }
 
-    const candidates = [];
-    const subEls = containerEl.querySelectorAll("span, div, b, strong, p, ins, [class*='price' i]");
-
-    const isStrikethroughOrOriginal = (el) => {
-      if (!el) return false;
-      if (
-        el.closest &&
-        el.closest(
-          "del, s, strike, [class*='original' i], [class*='strike' i], [class*='was-price' i], [class*='old-price' i], [data-a-strike='true']"
-        )
-      ) {
-        return true;
-      }
-      const cls = typeof el.className === "string" ? el.className.toLowerCase() : "";
-      if (cls.includes("original") || cls.includes("strike") || cls.includes("discount_original")) {
-        return true;
-      }
-      try {
-        if (typeof window.getComputedStyle === "function") {
-          const style = window.getComputedStyle(el);
-          const td = (style.textDecoration || style.textDecorationLine || "").toLowerCase();
-          if (td.includes("line-through")) return true;
+    // First try tight stitched price sub-containers (handles React split spans like <span>Rs.</span><span>9,847</span><span>.67</span>)
+    if (containerEl.querySelectorAll) {
+      const tightPriceBoxes = containerEl.querySelectorAll(
+        "[class*='price' i], [data-testid*='price' i], ins"
+      );
+      for (const box of tightPriceBoxes) {
+        if (isStrikethroughOrOriginalPriceEl(box)) continue;
+        const stitched = collectStitchedNonStrikeText(box);
+        if (!stitched || stitched.length > 48 || /^-\d{1,3}%$/.test(stitched)) continue;
+        const parsed = parsePriceText(stitched, metaCurrencyHint);
+        if (parsed && parsed.amount > 0) {
+          return parsed;
         }
-      } catch (_) {}
-      return false;
-    };
+      }
+    }
+
+    // If the container itself is a compact price wrapper (e.g. split spans directly inside containerEl), stitch and parse it directly
+    const directStitched = collectStitchedNonStrikeText(containerEl);
+    if (directStitched && directStitched.length <= 48 && !/^-\d{1,3}%$/.test(directStitched)) {
+      const directParsed = parsePriceText(directStitched, metaCurrencyHint);
+      if (directParsed && directParsed.amount > 0) {
+        return directParsed;
+      }
+    }
+
+    const candidates = [];
+    const subEls = containerEl.querySelectorAll
+      ? containerEl.querySelectorAll("span, div, b, strong, p, ins, [class*='price' i]")
+      : [];
+
+    const explicitCurSymbolRx = /\b(?:LKR|USD|EUR|GBP|INR|AUD|CAD|SGD|AED|JPY|MYR|NZD|BRL|CHF|PLN|SEK|Rs\.?)\b|[$€£₹¥]|රු/i;
 
     subEls.forEach((el) => {
-      if (isStrikethroughOrOriginal(el)) return;
-      const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (!txt || txt.length > 32 || /^-\d{1,3}%$/.test(txt)) return;
+      if (isStrikethroughOrOriginalPriceEl(el)) return;
+      const txt = collectStitchedNonStrikeText(el);
+      if (!txt || txt.length > 40 || /^-\d{1,3}%$/.test(txt)) return;
       const hasStrikeChild =
         el.querySelector && el.querySelector("del, s, strike, [class*='original' i], [class*='strike' i]");
-      if (hasStrikeChild) return;
+      if (hasStrikeChild && txt.length > 32) return;
 
       const parsed = parsePriceText(txt, metaCurrencyHint);
       if (parsed && parsed.amount > 0) {
-        candidates.push(parsed);
+        candidates.push({
+          ...parsed,
+          hasExplicitCurrencyInText: explicitCurSymbolRx.test(txt),
+          hasDecimals: /[.,]\d{2}(?!\d)/.test(txt)
+        });
       }
     });
 
     if (candidates.length > 0) {
+      const explicitCandidates = candidates.filter((c) => c.hasExplicitCurrencyInText);
+      const pool = explicitCandidates.length > 0 ? explicitCandidates : candidates;
+      const decimalPool = pool.filter((c) => c.hasDecimals);
+      const bestPool = decimalPool.length > 0 ? decimalPool : pool;
+
       const hasDiscountBadge = /-\d{1,2}%/.test(containerEl.textContent || "");
-      if (hasDiscountBadge && candidates.length > 1) {
-        return candidates.reduce((minP, curP) => (curP.amount < minP.amount ? curP : minP), candidates[candidates.length - 1]);
+      if (hasDiscountBadge && bestPool.length > 1) {
+        return bestPool.reduce((minP, curP) => (curP.amount < minP.amount ? curP : minP), bestPool[bestPool.length - 1]);
       }
-      return candidates[candidates.length - 1];
+      return bestPool[bestPool.length - 1];
     }
 
-    return parsePriceText(containerEl.textContent, metaCurrencyHint);
+    return parsePriceText(directStitched || containerEl.textContent, metaCurrencyHint);
   }
 
   // Helper: Detect default merchant category from hostname
@@ -504,53 +593,263 @@
     }
   }
 
-  // Helper: Scrape Cart Total on /cart or /checkout pages across global & regional web apps
-  function extractCartTotal(metaCurrencyHint) {
-    const fallbackCur = metaCurrencyHint || inferTldCurrency(window.location.hostname || "") || null;
-    const candidates = [
-      () => {
-        const estRow = document.querySelector(".cart_totals_area, .estimated_total_box, #cart_estimated_total");
-        if (estRow) return extractActivePriceFromBox(estRow, fallbackCur);
-        const bodyText = document.body ? (document.body.innerText || document.body.textContent || "") : "";
-        const match = bodyText.match(
-          /(?:Estimated\s+total|Order\s+Total|Grand\s+Total|Total\s+Amount|Subtotal)[\s\S]{0,60}?((?:Rs\.?|LKR|USD|EUR|GBP|INR|[$€£₹])\s*\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?|\d{1,3}(?:,\d{3})+(?:\.\d{2})?\s*(?:LKR|USD|EUR|GBP|INR))/i
-        );
-        return match ? parsePriceText(match[1], fallbackCur) : null;
-      },
-      () => {
-        const el = document.querySelector("#sc-subtotal-amount-activecart, #sc-subtotal-amount-buybox");
-        return el ? parsePriceText(el.textContent, fallbackCur) : null;
-      },
-      () => {
-        const el = document.querySelector(
-          ".checkout-order-total-fee, [class*='checkout-order-total' i], .totals__subtotal-value, .cart__subtotal, .order-total .amount, .cart-subtotal .amount, [data-testid*='subtotal'], [data-checkout-subtotal], .cart-total .price, .order-summary .price, [class*='summary-total' i], [class*='total-price' i]"
-        );
-        return el ? extractActivePriceFromBox(el, fallbackCur) || parsePriceText(el.textContent, fallbackCur) : null;
-      },
-      () => {
-        const liveRows = extractLiveCartItems(fallbackCur);
-        if (liveRows.length > 0 && liveRows.every((r) => typeof r.amount === "number" && r.amount > 0)) {
-          const sum = liveRows.reduce((acc, r) => acc + r.amount, 0);
-          return { amount: Number(sum.toFixed(2)), currency: liveRows[0].currency || fallbackCur || "USD" };
-        }
-        return null;
-      }
-    ];
+  const CART_PRICE_TOKEN_CAPTURE =
+    "((?:Rs\\.?|LKR|USD|EUR|GBP|INR|AUD|CAD|SGD|AED|JPY|MYR|NZD|BRL|CHF|PLN|SEK|US\\$|CA\\$|AU\\$|A\\$|S\\$|R\\$|[$€£₹¥])\\s*\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{2})?|\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{2})?\\s*(?:LKR|USD|EUR|GBP|INR|AUD|CAD|SGD|AED|JPY|MYR))";
 
-    for (const getter of candidates) {
+  const RANK1_FINAL_TOTAL_RX = new RegExp(
+    "(?:Estimated\\s+total|Grand\\s+total|Order\\s+total|Total\\s+to\\s+pay|Total\\s+payable|Amount\\s+payable|Final\\s+total|Total\\s+amount|Net\\s+total|You\\s+pay|Total\\s*\\([^)]*(?:tax|vat|shipping)[^)]*\\))\\s*:?[\\s\\S]{0,60}?(?<![-−])" +
+      CART_PRICE_TOKEN_CAPTURE,
+    "i"
+  );
+
+  const RANK2_STANDALONE_TOTAL_RX = new RegExp(
+    "(?:^|\\n|\\r)\\s*Total\\s*:?[\\s\\t]{0,30}(?<![-−])" + CART_PRICE_TOKEN_CAPTURE,
+    "im"
+  );
+
+  const RANK3_SUBTOTAL_RX = new RegExp(
+    "(?:Bag\\s+|Cart\\s+|Order\\s+|Merchandise\\s+)?Subtotal\\s*:?[\\s\\S]{0,60}?(?<![-−])" +
+      CART_PRICE_TOKEN_CAPTURE,
+    "i"
+  );
+
+  /**
+   * Universal 3-Rank Cart Total Priority Extractor (Store-Agnostic):
+   *   Rank 1 (HIGH): Final payable total (Estimated total, Grand total, Order total, Total payable)
+   *   Rank 2 (HIGH): Standalone "Total" (explicitly excluding pre-discount "Items total" / "Subtotal")
+   *   Rank 3 (MEDIUM): Subtotal fallback (only when no final total exists on the page)
+   *   Rank 4 (MEDIUM): Sum of verified live selected cart rows
+   */
+  function extractCartTotalWithMeta(metaCurrencyHint) {
+    const fallbackCur = metaCurrencyHint || inferTldCurrency(window.location.hostname || "") || null;
+    const bodyText = document.body ? (document.body.innerText || document.body.textContent || "") : "";
+
+    // --- RANK 1A: Explicit Final Payable DOM Containers ---
+    const rank1Selectors = [
+      ".cart_totals_area",
+      ".estimated_total_box",
+      "#cart_estimated_total",
+      ".checkout-order-total-fee",
+      "[class*='checkout-order-total' i]",
+      "[class*='estimated-total' i]",
+      "[class*='estimated_total' i]",
+      "[class*='grand-total' i]",
+      "[class*='grand_total' i]",
+      "[class*='order-total' i]",
+      ".order-total .amount",
+      "[data-testid*='order-total' i]",
+      "[data-testid*='grand-total' i]",
+      "[data-testid*='estimated-total' i]"
+    ];
+    for (const sel of rank1Selectors) {
       try {
-        const res = getter();
-        if (res && res.amount > 0) return res;
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const parsed = extractActivePriceFromBox(el, fallbackCur) || parsePriceText(el.textContent, fallbackCur);
+        if (parsed && parsed.amount > 0) {
+          return { ...parsed, source: "RANK1_FINAL_TOTAL", confidence: "HIGH" };
+        }
       } catch (_) {}
     }
+
+    // --- RANK 1B: Ranked Text Pass Exclusively for Final Payable Labels ---
+    try {
+      const r1Match = bodyText.match(RANK1_FINAL_TOTAL_RX);
+      if (r1Match && r1Match[1]) {
+        const parsed = parsePriceText(r1Match[1], fallbackCur);
+        if (parsed && parsed.amount > 0) {
+          return { ...parsed, source: "RANK1_FINAL_TOTAL", confidence: "HIGH" };
+        }
+      }
+    } catch (_) {}
+
+    // --- RANK 2A: Standalone "Total" Line (Rejects "Items total", "Original total", "Subtotal") ---
+    try {
+      const r2Match = bodyText.match(RANK2_STANDALONE_TOTAL_RX);
+      if (r2Match && r2Match[1]) {
+        const parsed = parsePriceText(r2Match[1], fallbackCur);
+        if (parsed && parsed.amount > 0) {
+          return { ...parsed, source: "RANK2_TOTAL", confidence: "HIGH" };
+        }
+      }
+    } catch (_) {}
+
+    // --- RANK 2B: Generic Final-Total Containers (Excluding Pre-Discount / Subtotal Labels) ---
+    const rank2Selectors = [
+      ".cart-total .price",
+      ".order-summary .price",
+      "[class*='summary-total' i]",
+      "[class*='total-price' i]"
+    ];
+    for (const sel of rank2Selectors) {
+      try {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const rawTxt = (el.textContent || "").toLowerCase();
+        if (/\b(items?\s+total|original\s+total|subtotal|discount|savings)\b/i.test(rawTxt)) continue;
+        const parsed = extractActivePriceFromBox(el, fallbackCur) || parsePriceText(el.textContent, fallbackCur);
+        if (parsed && parsed.amount > 0) {
+          return { ...parsed, source: "RANK2_TOTAL", confidence: "HIGH" };
+        }
+      } catch (_) {}
+    }
+
+    // --- RANK 3A: Explicit Subtotal DOM Containers (Fallback Only) ---
+    const rank3Selectors = [
+      "#sc-subtotal-amount-activecart",
+      "#sc-subtotal-amount-buybox",
+      ".totals__subtotal-value",
+      ".cart__subtotal",
+      ".cart-subtotal .amount",
+      "[data-testid*='subtotal' i]",
+      "[data-checkout-subtotal]"
+    ];
+    for (const sel of rank3Selectors) {
+      try {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const parsed = extractActivePriceFromBox(el, fallbackCur) || parsePriceText(el.textContent, fallbackCur);
+        if (parsed && parsed.amount > 0) {
+          return { ...parsed, source: "RANK3_SUBTOTAL", confidence: "MEDIUM" };
+        }
+      } catch (_) {}
+    }
+
+    // --- RANK 3B: Ranked Text Pass for Subtotal (Fallback Only) ---
+    try {
+      const r3Match = bodyText.match(RANK3_SUBTOTAL_RX);
+      if (r3Match && r3Match[1]) {
+        const parsed = parsePriceText(r3Match[1], fallbackCur);
+        if (parsed && parsed.amount > 0) {
+          return { ...parsed, source: "RANK3_SUBTOTAL", confidence: "MEDIUM" };
+        }
+      }
+    } catch (_) {}
+
+    // --- RANK 4: Sum of Verified Live Selected Cart Rows ---
+    try {
+      const liveRows = extractLiveCartItems(fallbackCur);
+      if (liveRows.length > 0 && liveRows.every((r) => typeof r.amount === "number" && r.amount > 0)) {
+        const sum = liveRows.reduce((acc, r) => acc + r.amount, 0);
+        return {
+          amount: Number(sum.toFixed(2)),
+          currency: liveRows[0].currency || fallbackCur || "USD",
+          source: "RANK4_ROW_SUM",
+          confidence: "MEDIUM"
+        };
+      }
+    } catch (_) {}
+
     return null;
   }
 
-  // Helper: Scrape visible cart row titles & prices on /cart for two-source reconciliation & anti-tamper
+  // Backwards-compatible wrapper used across locking & JIT verification
+  function extractCartTotal(metaCurrencyHint) {
+    return extractCartTotalWithMeta(metaCurrencyHint);
+  }
+
+  const EXCLUDED_CART_SECTION_SELECTOR =
+    "header, nav, footer, #global_header, [class*='recommend' i], [class*='upsell' i], [class*='related' i], [class*='unavailable' i], [class*='invalid' i], [class*='expired' i], [class*='out-of-stock' i], [class*='sold-out' i], [class*='saved-for-later' i], [id*='saved-for-later' i], [class*='more-to-love' i]";
+
+  const UNAVAILABLE_ROW_TEXT_RX =
+    /\b(item\s+unavailable|currently\s+unavailable|out\s+of\s+stock|no\s+longer\s+available|saved\s+for\s+later)\b/i;
+
+  function isExcludedCartRow(row) {
+    if (!row) return true;
+    if (row.closest && row.closest(EXCLUDED_CART_SECTION_SELECTOR)) {
+      return true;
+    }
+    const rowText = (row.innerText || row.textContent || "").replace(/\s+/g, " ").trim();
+    if (UNAVAILABLE_ROW_TEXT_RX.test(rowText)) {
+      return true;
+    }
+    // Check if an ancestor wrapper section has an "Unavailable" / "Saved for later" / "Recommended" heading right above this row
+    let ancestor = row.parentElement;
+    for (let depth = 0; ancestor && depth < 3; depth++) {
+      const cls = typeof ancestor.className === "string" ? ancestor.className.toLowerCase() : "";
+      if (
+        cls.includes("unavailable") ||
+        cls.includes("invalid") ||
+        cls.includes("saved-for-later") ||
+        cls.includes("recommend")
+      ) {
+        return true;
+      }
+      ancestor = ancestor.parentElement;
+    }
+    return false;
+  }
+
+  function isUncheckedCartRow(row) {
+    if (!row || !row.querySelector) return false;
+    const nativeCheckbox = row.querySelector("input[type='checkbox']");
+    if (nativeCheckbox) {
+      return nativeCheckbox.checked === false;
+    }
+    const ariaCheckbox = row.querySelector("[role='checkbox']");
+    if (ariaCheckbox) {
+      const state = String(ariaCheckbox.getAttribute("aria-checked") || "").toLowerCase();
+      if (state === "false") return true;
+    }
+    return false;
+  }
+
+  function hasCartRowControlSignal(container) {
+    if (!container || !container.querySelector) return false;
+    if (
+      container.querySelector(
+        "input[type='checkbox'], [role='checkbox'], input[type='number'], select, [aria-label*='remove' i], [aria-label*='delete' i], [aria-label*='quantity' i], [class*='qty' i], [class*='quantity' i], [class*='counter' i], [class*='stepper' i], [class*='remove' i], [class*='delete' i], [class*='trash' i]"
+      )
+    ) {
+      return true;
+    }
+    const txt = (container.innerText || container.textContent || "").replace(/\s+/g, " ");
+    return /\b(qty|quantity|remove|delete)\b/i.test(txt);
+  }
+
+  // Helper: Scrape visible, active, selected cart row titles & prices across ANY e-commerce platform
   function extractLiveCartItems(metaCurrencyHint) {
     const items = [];
     const seenTitles = new Set();
+
+    const tryRecordRow = (row, explicitTitleEl) => {
+      if (!row || isExcludedCartRow(row) || isUncheckedCartRow(row)) return;
+
+      const titleEl =
+        explicitTitleEl ||
+        (row.querySelector
+          ? row.querySelector(
+              ".cart_item_desc a, .sc-product-title, .sc-grid-item-product-title, .cart-item__name, .cart-item__title, .product-name a, [class*='item-title' i], [class*='product-title' i], [class*='item-name' i], a[href*='/app/'], a[href*='/item/'], a[href*='/itm/'], a[href*='/product/'], a[href*='/products/'], a[href*='/dp/'], a[href*='/p/'], h3, h4"
+            )
+          : null);
+      const rawTitle = titleEl ? (titleEl.textContent || "").replace(/\s+/g, " ").trim() : "";
+      const cleaned = cleanStoreTitle(rawTitle);
+      if (!cleaned || cleaned.length < 3) return;
+
+      const normKey = normalizeEditionTitle(cleaned);
+      if (!normKey || seenTitles.has(normKey)) return;
+      seenTitles.add(normKey);
+
+      const priceObj = extractActivePriceFromBox(row, metaCurrencyHint);
+      const linkHref = titleEl && titleEl.getAttribute ? titleEl.getAttribute("href") : null;
+      let resolvedUrl = null;
+      if (linkHref && !linkHref.startsWith("javascript:")) {
+        try {
+          resolvedUrl = getCanonicalProductUrl(new URL(linkHref, window.location.origin).href);
+        } catch (_) {}
+      }
+
+      items.push({
+        title: cleaned,
+        normTitle: normKey,
+        amount: priceObj ? priceObj.amount : null,
+        currency: priceObj ? priceObj.currency : (metaCurrencyHint || "USD"),
+        productUrl: resolvedUrl
+      });
+    };
+
     try {
+      // Pass 1: Standard semantic cart row selectors (Shopify, WooCommerce, Amazon, Steam, Magento, Daraz, etc.)
       const rowSelectors = [
         ".cart_item",
         "[class*='CartItem' i]",
@@ -559,43 +858,57 @@
         ".cart__item",
         ".cart__row",
         ".woocommerce-cart-form__cart-item",
-        "[data-cart-item]"
+        "[data-cart-item]",
+        "[class*='cart-product' i]",
+        "[class*='cart_product' i]",
+        "[class*='basket-item' i]",
+        "[class*='bag-item' i]"
       ];
       const rows = document.querySelectorAll(rowSelectors.join(", "));
       for (const row of rows) {
-        if (row.closest && row.closest("[class*='recommend' i], [class*='upsell' i], [class*='related' i]")) {
-          continue;
+        tryRecordRow(row, null);
+      }
+
+      // Pass 2: Universal Structural Cart-Row Fallback for hashed-class React/Tailwind storefronts
+      if (items.length === 0) {
+        const searchRoot = document.querySelector("main, [role='main']") || document.body;
+        if (searchRoot && searchRoot.querySelectorAll) {
+          const productLinks = searchRoot.querySelectorAll(
+            "a[href*='/item/'], a[href*='/product/'], a[href*='/products/'], a[href*='/dp/'], a[href*='/app/'], a[href*='/itm/']"
+          );
+          for (const link of productLinks) {
+            const linkText = (link.textContent || "").replace(/\s+/g, " ").trim();
+            if (linkText.length < 4) continue;
+            if (link.closest && link.closest(EXCLUDED_CART_SECTION_SELECTOR)) continue;
+
+            let card = link.parentElement;
+            for (let depth = 0; card && depth < 5; depth++) {
+              const cardText = (card.textContent || "").replace(/\s+/g, " ").trim();
+              if (cardText.length > 700) break;
+              const hasPrice = extractActivePriceFromBox(card, metaCurrencyHint);
+              if (hasPrice && hasPrice.amount > 0 && hasCartRowControlSignal(card)) {
+                tryRecordRow(card, link);
+                break;
+              }
+              card = card.parentElement;
+            }
+          }
         }
-        const titleEl = row.querySelector(
-          ".cart_item_desc a, .sc-product-title, .sc-grid-item-product-title, .cart-item__name, .cart-item__title, .product-name a, a[href*='/app/'], a[href*='/product/'], a[href*='/products/'], a[href*='/dp/'], h3, h4"
-        );
-        const rawTitle = titleEl ? (titleEl.textContent || "").replace(/\s+/g, " ").trim() : "";
-        const cleaned = cleanStoreTitle(rawTitle);
-        if (!cleaned || cleaned.length < 2) continue;
-
-        const normKey = normalizeEditionTitle(cleaned);
-        if (seenTitles.has(normKey)) continue;
-        seenTitles.add(normKey);
-
-        const priceObj = extractActivePriceFromBox(row, metaCurrencyHint);
-        const linkHref = titleEl && titleEl.getAttribute ? titleEl.getAttribute("href") : null;
-        let resolvedUrl = null;
-        if (linkHref && !linkHref.startsWith("javascript:")) {
-          try {
-            resolvedUrl = getCanonicalProductUrl(new URL(linkHref, window.location.origin).href);
-          } catch (_) {}
-        }
-
-        items.push({
-          title: cleaned,
-          normTitle: normKey,
-          amount: priceObj ? priceObj.amount : null,
-          currency: priceObj ? priceObj.currency : (metaCurrencyHint || "USD"),
-          productUrl: resolvedUrl
-        });
       }
     } catch (_) {}
     return items;
+  }
+
+  function isGenericStoreBrandTitle(title, hostname) {
+    const cleanT = normalizeEditionTitle(title || "");
+    if (!cleanT || cleanT.length < 3) return true;
+    if (/^(shopping cart|cart|checkout|your cart|my cart|basket|bag|home|results for\b)/i.test(cleanT)) {
+      return true;
+    }
+    const rootDomain = getRootStoreDomain(hostname || "");
+    const brandToken = rootDomain ? rootDomain.split(".")[0].replace(/[^a-z0-9]/g, "") : "";
+    const compactTitle = cleanT.replace(/\s+/g, "");
+    return Boolean(brandToken && compactTitle === brandToken);
   }
 
   function detectEmptyCartState() {
@@ -655,9 +968,15 @@
     ).toUpperCase().trim() || tldCurrencyHint || null;
 
     if (isCart) {
-      const cartTotalObj = extractCartTotal(metaCurrencyHint);
+      const cartTotalObj = extractCartTotalWithMeta(metaCurrencyHint);
       const liveCartItems = extractLiveCartItems(metaCurrencyHint);
       const isCartEmptyDetected = detectEmptyCartState();
+      const cartConfidence = isCartEmptyDetected
+        ? "HIGH"
+        : (cartTotalObj && cartTotalObj.confidence ? cartTotalObj.confidence : "LOW");
+      const cartSource = isCartEmptyDetected
+        ? "EMPTY_CART"
+        : (cartTotalObj && cartTotalObj.source ? cartTotalObj.source : "UNREADABLE_CART_TOTAL");
       return {
         domain: hostname,
         url: canonicalUrl,
@@ -667,7 +986,10 @@
         cartTotal: cartTotalObj ? Number(cartTotalObj.amount.toFixed(2)) : null,
         cartCurrency: cartTotalObj ? cartTotalObj.currency : (metaCurrencyHint || "USD"),
         cartItems: liveCartItems,
+        selectedItemCount: liveCartItems.length,
         isCartEmptyDetected: isCartEmptyDetected,
+        extractionConfidence: cartConfidence,
+        extractionSource: cartSource,
         storeCartUrl: discoverStoreCartUrl(),
         options: []
       };
@@ -693,14 +1015,19 @@
 
     const options = [];
     const seenKeys = new Set();
+    let productExtractionSource = "NONE";
 
-    function addOption(item) {
+    function addOption(item, sourceTag) {
       if (!item || !item.title || typeof item.amount !== "number" || isNaN(item.amount) || item.amount <= 0) return;
       const cleanTitle = cleanStoreTitle(item.title);
       if (!cleanTitle) return;
       const dedupeKey = `${cleanTitle.toLowerCase()}|${item.amount.toFixed(2)}`;
       if (seenKeys.has(dedupeKey)) return;
       seenKeys.add(dedupeKey);
+
+      if (productExtractionSource === "NONE" && sourceTag) {
+        productExtractionSource = sourceTag;
+      }
 
       options.push({
         id: `opt_${options.length + 1}`,
@@ -761,7 +1088,7 @@
           discountPct: discountPct,
           originalPrice: originalPrice,
           productUrl: canonicalUrl
-        });
+        }, "STEAM_BOXES");
       });
     }
 
@@ -821,7 +1148,7 @@
             amount: matched.amount,
             currency: matched.currency,
             productUrl: canonicalUrl
-          });
+          }, "BUY_BOX_SELECTOR");
           break;
         }
       }
@@ -858,7 +1185,7 @@
                   amount: p,
                   currency: offer.priceCurrency || metaCurrencyHint || "USD",
                   productUrl: canonicalUrl
-                });
+                }, "JSON_LD");
               }
             });
           }
@@ -883,7 +1210,7 @@
             amount: parsed.amount,
             currency: parsed.currency,
             productUrl: canonicalUrl
-          });
+          }, "OPENGRAPH_META");
         }
       }
     }
@@ -912,7 +1239,7 @@
             amount: parsed.amount,
             currency: parsed.currency,
             productUrl: canonicalUrl
-          });
+          }, "GENERIC_PRICE_HEURISTIC");
           break;
         }
       }
@@ -953,7 +1280,7 @@
                   amount: parsed.amount,
                   currency: parsed.currency,
                   productUrl: canonicalUrl
-                });
+                }, "EXPLICIT_CURRENCY_SCAN");
                 break;
               }
             }
@@ -978,16 +1305,33 @@
       });
     }
 
-      return {
-        domain: hostname,
-        url: canonicalUrl,
-        pageTitle: cleanPageTitle || document.title || "",
-        defaultCategory: defaultCategory,
-        isCartOrCheckout: false,
-        storeCartUrl: discoverStoreCartUrl(),
-        activePrice: activePriceToBind,
-        options: options
-      };
+    const effectiveTitle = cleanPageTitle || document.title || "";
+    const titleLooksGeneric = isGenericStoreBrandTitle(effectiveTitle, hostname);
+    let productConfidence = "LOW";
+    if (options.length > 0 && !titleLooksGeneric) {
+      if (
+        productExtractionSource === "STEAM_BOXES" ||
+        productExtractionSource === "BUY_BOX_SELECTOR" ||
+        productExtractionSource === "JSON_LD"
+      ) {
+        productConfidence = "HIGH";
+      } else if (productExtractionSource === "OPENGRAPH_META") {
+        productConfidence = "MEDIUM";
+      }
+    }
+
+    return {
+      domain: hostname,
+      url: canonicalUrl,
+      pageTitle: effectiveTitle,
+      defaultCategory: defaultCategory,
+      isCartOrCheckout: false,
+      extractionConfidence: productConfidence,
+      extractionSource: productExtractionSource,
+      storeCartUrl: discoverStoreCartUrl(),
+      activePrice: activePriceToBind,
+      options: options
+    };
   }
 
   window.__PARENTGUARD_EXTRACT_PRODUCTS__ = extractPageProducts;
@@ -1610,8 +1954,12 @@
     parsePriceText,
     inferTldCurrency,
     getRootStoreDomain,
+    collectStitchedNonStrikeText,
     extractActivePriceFromBox,
+    extractCartTotalWithMeta,
+    extractCartTotal,
     extractLiveCartItems,
+    isGenericStoreBrandTitle,
     cleanStoreTitle,
     normalizeEditionTitle,
     isSingleProductDetailPath,
