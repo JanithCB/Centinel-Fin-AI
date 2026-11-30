@@ -171,8 +171,12 @@
     return false;
   }
 
-  // Helper: Stitch split inline price fragments (e.g. <span>Rs.</span><span>9,847</span><span>.67</span>)
-  // while strictly skipping strikethrough / original-price elements
+  const BLOCK_LEVEL_TAGS = new Set([
+    "DIV", "P", "LI", "UL", "OL", "TR", "TD", "TH", "TABLE", "SECTION", "ARTICLE", "HEADER", "FOOTER", "MAIN", "ASIDE", "BR", "HR", "H1", "H2", "H3", "H4", "H5", "H6"
+  ]);
+
+  // Helper: Stitch split inline price fragments (including per-character React spans like <span>9</span><span>,</span><span>8</span><span>4</span><span>7</span><span>.</span><span>6</span><span>7</span>)
+  // while strictly skipping strikethrough / original-price elements and preserving word breaks across block elements
   function collectStitchedNonStrikeText(containerEl) {
     if (!containerEl) return "";
     const parts = [];
@@ -180,19 +184,22 @@
       if (!node) return;
       if (node.nodeType === 3) {
         const val = String(node.nodeValue || "").replace(/[\u00A0\u200B-\u200D\uFEFF]/g, " ");
-        if (val.trim()) parts.push(val);
+        if (val) parts.push(val);
         return;
       }
       if (node.nodeType === 1) {
         if (isStrikethroughOrOriginalPriceEl(node)) return;
         const tag = (node.tagName || "").toUpperCase();
         if (tag === "SCRIPT" || tag === "STYLE" || tag === "SVG" || tag === "NOSCRIPT") return;
+        const isBlock = BLOCK_LEVEL_TAGS.has(tag);
+        if (isBlock) parts.push(" ");
         const nodes = node.childNodes && node.childNodes.length > 0 ? node.childNodes : node.children;
         if (nodes && nodes.length > 0) {
           for (const child of nodes) walk(child);
-        } else if (node.textContent && node.textContent.trim()) {
+        } else if (node.textContent) {
           parts.push(node.textContent);
         }
+        if (isBlock) parts.push(" ");
       }
     };
 
@@ -207,9 +214,10 @@
     }
 
     return parts
-      .join(" ")
+      .join("")
+      .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, " ")
       .replace(/\s+/g, " ")
-      // Rejoin split decimals/thousands across sibling spans: "9,847 . 67" -> "9,847.67", "9 , 847" -> "9,847"
+      // Rejoin split decimals/thousands if separated by block/flex spacing: "9,847 . 67" -> "9,847.67"
       .replace(/(\d)\s*([.,])\s*(\d)/g, "$1$2$3")
       .replace(/([$€£₹¥])\s+(\d)/g, "$1$2")
       .trim();
