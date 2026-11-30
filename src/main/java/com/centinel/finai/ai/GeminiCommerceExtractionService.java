@@ -79,7 +79,7 @@ public class GeminiCommerceExtractionService {
     public GeminiCommerceExtractionService(
             SensitiveDataMaskingService maskingService,
             @Value("${centinel.ai.gemini.api-key:${GEMINI_API_KEY:}}") String apiKey,
-            @Value("${centinel.ai.gemini.model:${CENTINEL_AI_GEMINI_MODEL:gemini-2.5-flash-lite}}") String model,
+            @Value("${centinel.ai.gemini.model:${CENTINEL_AI_GEMINI_MODEL:gemini-3.1-flash-lite}}") String model,
             @Value("${centinel.ai.gemini.base-url:https://generativelanguage.googleapis.com}") String baseUrl,
             @Value("${centinel.ai.gemini.cache-ttl-seconds:900}") long cacheTtlSeconds,
             @Value("${centinel.ai.gemini.cache-max-entries:500}") int cacheMaxEntries,
@@ -109,7 +109,7 @@ public class GeminiCommerceExtractionService {
         this.restClient = restClient;
         this.clock = clock;
         this.apiKey = apiKey != null ? apiKey.trim() : "";
-        this.model = (model != null && !model.isBlank()) ? model.trim() : "gemini-2.5-flash-lite";
+        this.model = (model != null && !model.isBlank()) ? model.trim() : "gemini-3.1-flash-lite";
         this.cacheTtl = cacheTtl;
         this.cacheMaxEntries = Math.max(1, cacheMaxEntries);
         this.rateLimitPerMinute = Math.max(1, rateLimitPerMinute);

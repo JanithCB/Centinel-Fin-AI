@@ -35,7 +35,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class GeminiCommerceExtractionServiceTest {
 
     private static final String BASE_URL = "https://generativelanguage.googleapis.com";
-    private static final String MODEL = "gemini-2.5-flash-lite";
+    private static final String MODEL = "gemini-3.1-flash-lite";
     private static final String ENDPOINT = BASE_URL + "/v1beta/models/" + MODEL + ":generateContent";
     private static final String API_KEY = "test-gemini-key";
 
