@@ -30,10 +30,20 @@ public class SensitiveDataMaskingService {
             "(?i)\\b((?:account|acc(?:ount)?\\s*no\\.?|acc\\b|a/c(?:\\s*no\\.?)?|acc\\s*#)(?:\\s+ending(?:\\s+in)?)?(\\s*[:\\-]?\\s*))(?:[\\*xX\\s]*\\d{4,18})\\b"
     );
 
+    // Regex for email addresses
+    private static final Pattern EMAIL_PATTERN = Pattern.compile(
+            "(?i)\\b[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}\\b"
+    );
+
+    // Regex for phone numbers (international +CC..., parenthesized area code (555) 123-4567, 3-3-4 delimited, or 07x Sri Lankan mobile numbers)
+    private static final Pattern PHONE_PATTERN = Pattern.compile(
+            "(?<!\\d)(?:\\+\\d{1,3}[\\s.-]?(?:\\(?\\d{1,4}\\)?[\\s.-]?){2,4}\\d{2,4}|\\(\\d{2,4}\\)[\\s.-]?\\d{3,4}[\\s.-]?\\d{3,4}|\\d{3}[\\s.-]\\d{3}[\\s.-]\\d{4}|07\\d{8})(?!\\d)"
+    );
+
     /**
-     * Masks sensitive financial identifiers in the given message text.
+     * Masks sensitive financial and personal identifiers in the given message or snapshot text.
      *
-     * @param messageText raw transaction message
+     * @param messageText raw transaction message or store snapshot
      * @return redacted string where sensitive identifiers are replaced with [REDACTED]
      */
     public String maskSensitiveData(String messageText) {
@@ -54,6 +64,12 @@ public class SensitiveDataMaskingService {
 
         // 4. Mask account numbers
         masked = ACCOUNT_NUMBER_PATTERN.matcher(masked).replaceAll("$1" + REDACTED_PLACEHOLDER);
+
+        // 5. Mask email addresses
+        masked = EMAIL_PATTERN.matcher(masked).replaceAll(REDACTED_PLACEHOLDER);
+
+        // 6. Mask phone numbers
+        masked = PHONE_PATTERN.matcher(masked).replaceAll(REDACTED_PLACEHOLDER);
 
         return masked;
     }

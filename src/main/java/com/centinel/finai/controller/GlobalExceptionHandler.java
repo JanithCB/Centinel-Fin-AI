@@ -108,6 +108,32 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(response, HttpStatus.CONFLICT);
     }
 
+    @ExceptionHandler(com.centinel.finai.ai.exception.AiRateLimitExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleAiRateLimitExceeded(
+            com.centinel.finai.ai.exception.AiRateLimitExceededException ex) {
+        String correlationId = MDC.get(CORRELATION_ID_LOG_VAR_NAME);
+        ApiErrorResponse response = new ApiErrorResponse(
+                HttpStatus.TOO_MANY_REQUESTS.value(),
+                HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase(),
+                ex.getMessage(),
+                correlationId
+        );
+        return new ResponseEntity<>(response, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    @ExceptionHandler(com.centinel.finai.ai.exception.AiServiceUnavailableException.class)
+    public ResponseEntity<ApiErrorResponse> handleAiServiceUnavailable(
+            com.centinel.finai.ai.exception.AiServiceUnavailableException ex) {
+        String correlationId = MDC.get(CORRELATION_ID_LOG_VAR_NAME);
+        ApiErrorResponse response = new ApiErrorResponse(
+                HttpStatus.SERVICE_UNAVAILABLE.value(),
+                HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase(),
+                ex.getMessage(),
+                correlationId
+        );
+        return new ResponseEntity<>(response, HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiErrorResponse> handleIllegalArgument(IllegalArgumentException ex) {
         String correlationId = MDC.get(CORRELATION_ID_LOG_VAR_NAME);

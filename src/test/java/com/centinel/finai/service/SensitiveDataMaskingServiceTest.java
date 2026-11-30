@@ -98,4 +98,17 @@ public class SensitiveDataMaskingServiceTest {
         assertThat(maskingService.maskUrl(cartUrl))
                 .isEqualTo("store.steampowered.com");
     }
+
+    @Test
+    void maskSensitiveData_masksEmailsAndPhoneNumbersWhilePreservingPrices() {
+        String snapshot = "Shipping to john.doe@example.com, Tel: +94 77 123 4567, Alt: (555) 234-5678, Mobile: 0771234567. Estimated total Rs.14,156.55";
+        String masked = maskingService.maskSensitiveData(snapshot);
+
+        assertThat(masked).doesNotContain("john.doe@example.com");
+        assertThat(masked).doesNotContain("+94 77 123 4567");
+        assertThat(masked).doesNotContain("(555) 234-5678");
+        assertThat(masked).doesNotContain("0771234567");
+        assertThat(masked).contains("[REDACTED]");
+        assertThat(masked).contains("Estimated total Rs.14,156.55");
+    }
 }
