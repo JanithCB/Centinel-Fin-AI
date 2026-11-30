@@ -68,6 +68,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/purchase-requests/family").hasAuthority("ROLE_PARENT")
                 .requestMatchers("/api/v1/purchase-requests/*/approve").hasAuthority("ROLE_PARENT")
                 .requestMatchers("/api/v1/purchase-requests/*/deny").hasAuthority("ROLE_PARENT")
+                .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/ai/extract-commerce-context").authenticated()
                 .anyRequest().authenticated()
             )
             .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter(userRepository))));
