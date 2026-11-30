@@ -229,19 +229,34 @@
       if (parsed && parsed.amount > 0) return parsed;
     }
 
-    // First try tight stitched price sub-containers (handles React split spans like <span>Rs.</span><span>9,847</span><span>.67</span>)
+    const explicitCurSymbolRx = /\b(?:LKR|USD|EUR|GBP|INR|AUD|CAD|SGD|AED|JPY|MYR|NZD|BRL|CHF|PLN|SEK|Rs\.?)\b|[$€£₹¥]|රු/i;
+
+    // First try tight stitched price sub-containers (handles React split spans like <span>Rs.</span><span>9</span><span>,847</span><span>.67</span>)
+    // Prefer complete price containers (explicit currency + decimals) over single-digit child spans like <span class="price-digit">9</span>
     if (containerEl.querySelectorAll) {
       const tightPriceBoxes = containerEl.querySelectorAll(
         "[class*='price' i], [data-testid*='price' i], ins"
       );
+      let bestTight = null;
       for (const box of tightPriceBoxes) {
         if (isStrikethroughOrOriginalPriceEl(box)) continue;
         const stitched = collectStitchedNonStrikeText(box);
         if (!stitched || stitched.length > 48 || /^-\d{1,3}%$/.test(stitched)) continue;
         const parsed = parsePriceText(stitched, metaCurrencyHint);
-        if (parsed && parsed.amount > 0) {
+        if (!parsed || parsed.amount <= 0) continue;
+
+        const hasExplicit = explicitCurSymbolRx.test(stitched);
+        const hasDec = /[.,]\d{2}(?!\d)/.test(stitched);
+        if (hasExplicit && hasDec) {
           return parsed;
         }
+        const score = (hasExplicit ? 2 : 0) + (hasDec ? 1 : 0);
+        if (!bestTight || score > bestTight.score) {
+          bestTight = { parsed, score };
+        }
+      }
+      if (bestTight && bestTight.score >= 2) {
+        return bestTight.parsed;
       }
     }
 
@@ -258,8 +273,6 @@
     const subEls = containerEl.querySelectorAll
       ? containerEl.querySelectorAll("span, div, b, strong, p, ins, [class*='price' i]")
       : [];
-
-    const explicitCurSymbolRx = /\b(?:LKR|USD|EUR|GBP|INR|AUD|CAD|SGD|AED|JPY|MYR|NZD|BRL|CHF|PLN|SEK|Rs\.?)\b|[$€£₹¥]|රු/i;
 
     subEls.forEach((el) => {
       if (isStrikethroughOrOriginalPriceEl(el)) return;
@@ -807,10 +820,22 @@
     return /\b(qty|quantity|remove|delete)\b/i.test(txt);
   }
 
+  const BADGE_OR_NOISE_TITLE_RX =
+    /^(only\s+\d+\s+left(\s+in\s+stock)?|\d+\s+left(\s+in\s+stock)?|almost\s+sold\s+out!?|almost\s+gone!?|low\s+stock|in\s+stock|limited\s+stock|selling\s+fast|best\s+seller|top\s+rated|choice|cyber\s+monday|black\s+friday|flash\s+deal|hot\s+deal|sale|-\d{1,3}%|free\s+shipping|coupons?\s+eligible|view\s+details|find\s+similar)$/i;
+
+  function isBadgeOrNoiseCartTitle(title) {
+    const t = String(title || "").replace(/\s+/g, " ").trim();
+    if (!t || t.length < 4) return true;
+    if (BADGE_OR_NOISE_TITLE_RX.test(t)) return true;
+    if (/^\d+$/.test(t)) return true;
+    return false;
+  }
+
   // Helper: Scrape visible, active, selected cart row titles & prices across ANY e-commerce platform
   function extractLiveCartItems(metaCurrencyHint) {
     const items = [];
     const seenTitles = new Set();
+    const indexByUrl = new Map();
 
     const tryRecordRow = (row, explicitTitleEl) => {
       if (!row || isExcludedCartRow(row) || isUncheckedCartRow(row)) return;
@@ -824,11 +849,10 @@
           : null);
       const rawTitle = titleEl ? (titleEl.textContent || "").replace(/\s+/g, " ").trim() : "";
       const cleaned = cleanStoreTitle(rawTitle);
-      if (!cleaned || cleaned.length < 3) return;
+      if (!cleaned || isBadgeOrNoiseCartTitle(cleaned)) return;
 
       const normKey = normalizeEditionTitle(cleaned);
       if (!normKey || seenTitles.has(normKey)) return;
-      seenTitles.add(normKey);
 
       const priceObj = extractActivePriceFromBox(row, metaCurrencyHint);
       const linkHref = titleEl && titleEl.getAttribute ? titleEl.getAttribute("href") : null;
@@ -839,13 +863,36 @@
         } catch (_) {}
       }
 
-      items.push({
+      const urlKey = resolvedUrl ? resolvedUrl.toLowerCase().split("?")[0] : null;
+      if (urlKey && indexByUrl.has(urlKey)) {
+        const existingIdx = indexByUrl.get(urlKey);
+        const existing = items[existingIdx];
+        // If another link in the same row (e.g. thumbnail vs title) points to the same product URL, keep the longer real title
+        if (cleaned.length > existing.title.length) {
+          seenTitles.delete(existing.normTitle);
+          seenTitles.add(normKey);
+          existing.title = cleaned;
+          existing.normTitle = normKey;
+        }
+        if ((!existing.amount || existing.amount <= 0) && priceObj && priceObj.amount > 0) {
+          existing.amount = priceObj.amount;
+          existing.currency = priceObj.currency;
+        }
+        return;
+      }
+
+      seenTitles.add(normKey);
+      const newEntry = {
         title: cleaned,
         normTitle: normKey,
         amount: priceObj ? priceObj.amount : null,
         currency: priceObj ? priceObj.currency : (metaCurrencyHint || "USD"),
         productUrl: resolvedUrl
-      });
+      };
+      if (urlKey) {
+        indexByUrl.set(urlKey, items.length);
+      }
+      items.push(newEntry);
     };
 
     try {
