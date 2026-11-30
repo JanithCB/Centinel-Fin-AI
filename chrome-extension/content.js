@@ -317,7 +317,35 @@
     return parts.slice(-2).join(".");
   }
 
-  // Helper: Check if a URL or path is a dedicated Shopping Cart or Checkout route across any web application
+  const CHECKOUT_GATE_CANDIDATE_SELECTOR =
+    "button, a, input[type='submit'], input[type='button'], [role='button'], div[class*='btn' i], div[class*='button' i], div[class*='checkout' i], div[class*='pay' i]";
+
+  const STRUCTURAL_SUMMARY_LANDMARK_RX =
+    /\b(order\s+summary|cart\s+summary|payment\s+summary|checkout\s+summary|estimated\s+total|grand\s+total|order\s+total|total\s+payable|amount\s+payable|subtotal|pay\s+with|payment\s+method|billing\s+address|card\s+number)\b/i;
+
+  const STRUCTURAL_PRICE_SIGNAL_RX =
+    /(?:\b(?:LKR|USD|EUR|GBP|INR|AUD|CAD|SGD|AED|JPY|MYR|Rs\.?)\s*\d|\d[\d,]*\.\d{2}\b|[$€£₹]\s*\d)/i;
+
+  // Helper: Check if a URL path clearly belongs to a single-item Product Detail Page (PDP)
+  function isSingleProductDetailPath(urlOrPath) {
+    if (!urlOrPath) return false;
+    let pathname = String(urlOrPath || "").toLowerCase();
+    try {
+      if (pathname.startsWith("http://") || pathname.startsWith("https://")) {
+        pathname = new URL(pathname).pathname.toLowerCase();
+      }
+    } catch (_) {}
+
+    return (
+      /\/app\/\d+/i.test(pathname) ||
+      /\/dp\/[a-z0-9]+/i.test(pathname) ||
+      /\/gp\/product\//i.test(pathname) ||
+      (/\/products?\//i.test(pathname) && !/\/products?\/cart/i.test(pathname)) ||
+      /\/item\//i.test(pathname)
+    );
+  }
+
+  // Helper: Check if a URL or path is a dedicated Shopping Cart, Checkout, Order Confirmation, or Payment route across any web application
   function isCartOrCheckoutPath(urlOrPath, optionalSearch, optionalHost) {
     if (!urlOrPath && !optionalHost) return false;
     let pathname = String(urlOrPath || "").toLowerCase();
@@ -332,33 +360,37 @@
       }
     } catch (_) {}
 
-    if (
-      /\/app\/\d+/i.test(pathname) ||
-      /\/dp\/[a-z0-9]+/i.test(pathname) ||
-      /\/gp\/product\//i.test(pathname) ||
-      (/\/products?\//i.test(pathname) && !/\/products?\/cart/i.test(pathname)) ||
-      /\/item\//i.test(pathname)
-    ) {
+    if (isSingleProductDetailPath(pathname)) {
       return false;
     }
 
-    if (/^(cart|checkout|pay|billing)\./i.test(host)) {
+    if (/^(cart|checkout|pay|billing|cashier|order)\./i.test(host)) {
       return true;
     }
 
     if (
-      /\/(cart|shopping-cart|viewcart|basket|bag|trolley|checkout|checkouts|onepagecheckout|shipping|payment|order-review|place-order)(\/|$)/i.test(
+      /\/(cart|shopping-cart|shoppingcart|shopcart|mycart|viewcart|basket|bag|trolley|checkout|checkouts|onepagecheckout|shipping|payment|payments|pay|cashier|billing|order-review|place-order|confirm-order|confirmorder|order-confirm|buynow)(\/|\.html?|\.php|\.aspx?|$)/i.test(
         pathname
       )
     ) {
       return true;
     }
-    if (pathname.includes("/gp/cart") || pathname.includes("/gp/buy")) {
+    if (
+      pathname.includes("/gp/cart") ||
+      pathname.includes("/gp/buy") ||
+      pathname.includes("/p/shoppingcart") ||
+      pathname.includes("/trade/confirm") ||
+      pathname.includes("/buy/confirm") ||
+      pathname.includes("/order/confirm") ||
+      pathname.includes("/order/checkout")
+    ) {
       return true;
     }
     if (
       search.includes("route=checkout") ||
       search.includes("page=cart") ||
+      search.includes("view=cart") ||
+      search.includes("ct=cart") ||
       search.includes("step=contact_information") ||
       search.includes("step=shipping") ||
       search.includes("step=payment")
@@ -368,11 +400,73 @@
     return false;
   }
 
+  function isElementVisibleForGate(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+    if (el.hidden || el.getAttribute("aria-hidden") === "true") return false;
+    try {
+      if (typeof window.getComputedStyle === "function") {
+        const style = window.getComputedStyle(el);
+        if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) {
+          return false;
+        }
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  /**
+   * Two-Key Structural DOM Detector for Cart, Checkout & Payment Pages:
+   * Recognizes payment/checkout pages even on non-standard SPA URLs (e.g. /step-2)
+   * when the page is NOT a single-product detail URL and contains BOTH:
+   *   1) A visible payment/checkout CTA button outside header/nav/footer/slide-out drawer
+   *   2) A visible checkout summary/totals landmark with a price signal OR payment card inputs
+   */
+  function hasStructuralCartOrCheckoutSignals() {
+    if (typeof document === "undefined" || !document.body) return false;
+    if (isSingleProductDetailPath(window.location.pathname || "")) {
+      return false;
+    }
+
+    let hasPaymentCta = false;
+    try {
+      const candidates = document.querySelectorAll(CHECKOUT_GATE_CANDIDATE_SELECTOR);
+      for (const el of candidates) {
+        if (!isElementVisibleForGate(el)) continue;
+        if (el.closest && el.closest("header, nav, footer, #global_header")) continue;
+        if (isInsideSlideOutCartDrawer(el)) continue;
+        if (matchesCheckoutGateSignals(el)) {
+          hasPaymentCta = true;
+          break;
+        }
+      }
+    } catch (_) {}
+
+    if (!hasPaymentCta) return false;
+
+    try {
+      const hasCardInput = Boolean(
+        document.querySelector(
+          "input[autocomplete*='cc-' i], input[name*='cardnumber' i], input[name*='card_number' i], input[placeholder*='card number' i]"
+        )
+      );
+      if (hasCardInput) return true;
+
+      const bodyText = document.body.innerText || document.body.textContent || "";
+      if (STRUCTURAL_SUMMARY_LANDMARK_RX.test(bodyText) && STRUCTURAL_PRICE_SIGNAL_RX.test(bodyText)) {
+        return true;
+      }
+    } catch (_) {}
+
+    return false;
+  }
+
   function isDedicatedCartOrCheckoutPage() {
-    return isCartOrCheckoutPath(
-      window.location.pathname || "",
-      window.location.search || "",
-      window.location.hostname || ""
+    return (
+      isCartOrCheckoutPath(
+        window.location.pathname || "",
+        window.location.search || "",
+        window.location.hostname || ""
+      ) || hasStructuralCartOrCheckoutSignals()
     );
   }
 
@@ -1068,14 +1162,14 @@
     const target = e.target;
     if (!target || !target.closest) return;
 
-    // Support native buttons, links, inputs, AND custom React/Vue div/span Add-to-Cart buttons across any web app
+    // Support native buttons, links, inputs, AND custom React/Vue div/span Add-to-Cart or Buy-Now navigation buttons
     const btn = target.closest(
-      "button, a, input[type='button'], input[type='submit'], [role='button'], .btn_addtocart, [id*='add-to-cart' i], [class*='add-to-cart' i], [class*='addtocart' i], [class*='pdp-button' i]"
+      "button, a, input[type='button'], input[type='submit'], [role='button'], .btn_addtocart, [id*='add-to-cart' i], [class*='add-to-cart' i], [class*='addtocart' i], [class*='pdp-button' i], [id*='buy-now' i], [class*='buy-now' i]"
     );
 
     if (!btn) return;
     if (isInsideSlideOutCartDrawer(btn)) return;
-    if (!isAddToCartButton(btn)) return;
+    if (!isAddToCartButton(btn) && !isProductBuyNowCaptureTrigger(btn)) return;
 
     captureCurrentProductFromElement(btn);
   }
@@ -1100,11 +1194,15 @@
     /^\+\s*cart$/i
   ];
 
-  // Patterns for Direct Instant-Buy / Pay-Now Buttons on Product Pages (Bypasses cart; LOCKED until approved)
+  // Patterns for Product-Page Buy Now Navigation (Freely clickable; triggers Silent Capture — payment is locked on the checkout/payment page)
+  const PRODUCT_BUY_NOW_PATTERNS = [
+    /\bbuy\s+(it\s+)?now\b/i
+  ];
+
+  // Patterns for True Direct Immediate-Payment Buttons on Product Pages (Charges/pays immediately without checkout page; LOCKED until approved)
   const INSTANT_BUY_PATTERNS = [
-    /\bbuy\s+(it\s+)?now\b/i,
     /\bpay\s+now\b/i,
-    /\binstant\s+(buy|checkout|purchase)\b/i,
+    /\binstant\s+(checkout|purchase|pay)\b/i,
     /\b1[-\s]?click\s+(buy|checkout|pay)\b/i
   ];
 
@@ -1127,19 +1225,20 @@
     /\binstall\s+steam\b/i
   ];
 
-  // Patterns for Cart / Checkout Payment Gate Buttons (Protected by Smart Cart Safety Limit)
+  // Patterns for Cart / Checkout / Order-Confirmation / Payment Gate Buttons (Locked Fail-Closed until verified)
   const CART_PAYMENT_GATE_PATTERNS = [
-    /\bcontinue\s+to\s+(payment|checkout|shipping|delivery|billing)\b/i,
+    /\bcontinue\s+to\s+(payment|checkout|shipping|delivery|billing|pay)\b/i,
     /\bproceed\s+to\s+(checkout|payment|pay)\b/i,
     /\bgo\s+to\s+(checkout|payment)\b/i,
-    /\bcheck\s*out(\s+now)?\b/i,
+    /\bcheck\s*out(\s*\(\d+\)|\s+now)?\b/i,
     /\bcheckout\b/i,
-    /\bpay\s+now\b/i,
-    /\bconfirm\s+and\s+pay\b/i,
+    /\bpay\s+(now|with\s+(card|bank|visa|mastercard|paypal|wallet)|\$|rs\.?|lkr|usd|eur|gbp)/i,
+    /\bconfirm\s+(and|&)\s+pay\b/i,
     /\bplace\s+(your\s+)?order\b/i,
     /\bconfirm\s+order\b/i,
     /\bcomplete\s+(purchase|order|payment)\b/i,
     /\bsubmit\s+(order|payment)\b/i,
+    /\bmake\s+payment\b/i,
     /\bpurchase\s+(for\s+myself|as\s+a\s+gift)\b/i
   ];
 
@@ -1172,7 +1271,7 @@
 
     const labels = [visibleText, inputVal, ariaLabel, titleAttr]
       .map((s) => String(s).trim())
-      .filter((s) => s.length > 0 && s.length <= 70);
+      .filter((s) => s.length > 0 && s.length <= 90);
 
     return {
       labels,
@@ -1205,7 +1304,11 @@
       return true;
     }
 
-    if (sig.labels.some((lbl) => INSTANT_BUY_PATTERNS.some((rx) => rx.test(lbl))) || sig.id === "buy-now-button") {
+    if (
+      sig.labels.some((lbl) => INSTANT_BUY_PATTERNS.some((rx) => rx.test(lbl))) ||
+      sig.labels.some((lbl) => PRODUCT_BUY_NOW_PATTERNS.some((rx) => rx.test(lbl))) ||
+      sig.id === "buy-now-button"
+    ) {
       return false;
     }
 
@@ -1227,18 +1330,25 @@
     if (!element || element.nodeType !== Node.ELEMENT_NODE) return false;
     if (isDedicatedCartOrCheckoutPage()) return false;
 
+    if (
+      element.closest &&
+      element.closest("#parentguard-barrier-root, header, nav, footer, #global_header, .demo_above_purchase")
+    ) {
+      return false;
+    }
+
     const sig = extractButtonSignals(element, true);
     if (!sig) return false;
     if (sig.labels.some((lbl) => PRODUCT_EXCLUSION_PATTERNS.some((rx) => rx.test(lbl)))) return false;
 
     return (
-      sig.labels.some((lbl) => INSTANT_BUY_PATTERNS.some((rx) => rx.test(lbl))) ||
+      sig.labels.some((lbl) => PRODUCT_BUY_NOW_PATTERNS.some((rx) => rx.test(lbl))) ||
       sig.id === "buy-now-button"
     );
   }
 
-  // Direct Instant-Buy / Pay-Now buttons on Product Pages (Buy Now, Pay Now, 1-Click Buy):
-  // These skip the cart and MUST be LOCKED on product pages, while "Add to Cart" remains 100% UNLOCKED!
+  // Direct Immediate-Payment buttons on Product Pages (Pay Now, 1-Click Buy/Pay, Instant Checkout):
+  // Standard "Add to Cart" AND "Buy Now" (which navigates to the locked checkout/payment page) stay UNLOCKED!
   function isInstantBuyButton(element) {
     if (!element || element.nodeType !== Node.ELEMENT_NODE) return false;
     if (isDedicatedCartOrCheckoutPage()) return false;
@@ -1269,10 +1379,12 @@
       return false;
     }
 
-    // Never lock if any label or ID indicates Add to Cart / Bag / Basket
+    // Never lock Add to Cart / Bag / Basket OR standard Buy Now navigation buttons
     if (
       sig.labels.some((lbl) => ADD_TO_CART_PATTERNS.some((rx) => rx.test(lbl))) ||
+      sig.labels.some((lbl) => PRODUCT_BUY_NOW_PATTERNS.some((rx) => rx.test(lbl))) ||
       sig.id === "add-to-cart-button" ||
+      sig.id === "buy-now-button" ||
       sig.nameAttr === "submit.add-to-cart" ||
       sig.nameAttr === "add" ||
       sig.nameAttr === "add-to-cart"
@@ -1280,11 +1392,7 @@
       return false;
     }
 
-    if (sig.labels.some((lbl) => INSTANT_BUY_PATTERNS.some((rx) => rx.test(lbl)))) {
-      return true;
-    }
-
-    return sig.id === "buy-now-button";
+    return sig.labels.some((lbl) => INSTANT_BUY_PATTERNS.some((rx) => rx.test(lbl)));
   }
 
   function isProductIngressButton(element) {
@@ -1302,14 +1410,27 @@
     if (!element || element.nodeType !== Node.ELEMENT_NODE) return false;
     if (
       element.closest &&
-      (element.closest("#parentguard-barrier-root, header nav") ||
+      (element.closest("#parentguard-barrier-root, header, nav, footer, #global_header") ||
         (element.classList && element.classList.contains("parentguard-in-place-shield")))
     ) {
       return false;
     }
 
-    // Avoid matching large container divs when checking custom React/Vue buttons
-    if ((element.tagName === "DIV" || element.tagName === "SPAN") && element.children && element.children.length > 2) {
+    // Never lock a wrapper container that holds inner interactive buttons (lock the actual clickable button instead)
+    const tagName = (element.tagName || "").toUpperCase();
+    if (tagName !== "INPUT" && typeof element.querySelectorAll === "function") {
+      const innerInteractive = element.querySelectorAll(
+        "button, a, input[type='submit'], input[type='button'], [role='button']"
+      );
+      if (innerInteractive && innerInteractive.length > 0) {
+        for (const child of innerInteractive) {
+          if (child !== element) return false;
+        }
+      }
+    }
+
+    // Avoid matching large container divs when checking custom React/Vue buttons (allow compact multi-span CTAs like "Checkout (2) Almost sold out!")
+    if ((tagName === "DIV" || tagName === "SPAN") && element.children && element.children.length > 5) {
       return false;
     }
 
@@ -1317,6 +1438,16 @@
     if (!sig) return false;
 
     if (sig.labels.some((lbl) => PRODUCT_EXCLUSION_PATTERNS.some((rx) => rx.test(lbl)))) {
+      return false;
+    }
+
+    // Never treat Add-to-Cart buttons as payment gates
+    if (
+      sig.labels.some((lbl) => ADD_TO_CART_PATTERNS.some((rx) => rx.test(lbl))) ||
+      sig.id === "add-to-cart-button" ||
+      sig.nameAttr === "submit.add-to-cart" ||
+      sig.nameAttr === "add-to-cart"
+    ) {
       return false;
     }
 
@@ -1483,7 +1614,10 @@
     extractLiveCartItems,
     cleanStoreTitle,
     normalizeEditionTitle,
+    isSingleProductDetailPath,
     isCartOrCheckoutPath,
+    hasStructuralCartOrCheckoutSignals,
+    isDedicatedCartOrCheckoutPage,
     getCanonicalProductUrl,
     parseComboApprovalSubItems,
     doesProductButtonMatchApproval,
@@ -1492,6 +1626,7 @@
     isAddToCartButton,
     isProductBuyNowCaptureTrigger,
     isInstantBuyButton,
+    matchesCheckoutGateSignals,
     isCartPaymentGateButton,
     isRecentActiveApproval,
     getCartLedgerStorageKey
@@ -1774,9 +1909,7 @@
           label = `[ CART ($${liveCartTotal.toFixed(2)}) EXCEEDS APPROVED ($${approvedCeiling.toFixed(2)}) — REMOVE EXTRA ITEMS ]`;
         }
 
-        const gateCandidates = document.querySelectorAll(
-          "button, a, input[type='submit'], input[type='button'], [role='button'], div[class*='btn' i], div[class*='checkout' i]"
-        );
+        const gateCandidates = document.querySelectorAll(CHECKOUT_GATE_CANDIDATE_SELECTOR);
         for (const el of gateCandidates) {
           if (isCartPaymentGateButton(el)) {
             interceptButton(el, liveCartTotal > 0 ? liveCartTotal : null, label);
@@ -1786,7 +1919,7 @@
         return;
       }
 
-      // --- CASE 2: On Product Pages -> Lock Instant-Buy ("Buy Now" / "Pay Now") & Slide-Out Cart Drawers until approved ---
+      // --- CASE 2: On Product Pages -> Lock Direct Immediate-Payment ("Pay Now" / "1-Click") & Slide-Out Cart Drawers until approved ---
       if (interceptedButtons.size === 0) return;
 
       interceptedButtons.forEach((btn) => {
@@ -1800,6 +1933,23 @@
         }
       });
     } catch (_) {}
+  }
+
+  /**
+   * Synchronous Fail-Closed Cart/Checkout Payment Gate:
+   * Immediately locks every payment/checkout CTA in the DOM BEFORE async approval lookup completes,
+   * closing any race-condition, logged-out, or backend-unreachable bypass window.
+   */
+  function lockCartPaymentGateButtonsSynchronously(liveCartTotal) {
+    const label = formatProductLockLabel(liveCartTotal > 0 ? liveCartTotal.toFixed(2) : null);
+    const gateCandidates = document.querySelectorAll(CHECKOUT_GATE_CANDIDATE_SELECTOR);
+    for (const el of gateCandidates) {
+      if (isCartPaymentGateButton(el)) {
+        if (el.getAttribute("data-parentguard-unlocked") !== "true") {
+          interceptButton(el, liveCartTotal > 0 ? liveCartTotal : null, label);
+        }
+      }
+    }
   }
 
   function releaseStaleLockOnAddToCart(button) {
@@ -1837,6 +1987,8 @@
     }
 
     if (isDedicatedCartOrCheckoutPage()) {
+      const liveTotal = extraction && typeof extraction.cartTotal === "number" ? extraction.cartTotal : 0;
+      lockCartPaymentGateButtonsSynchronously(liveTotal);
       verifyAndUnlockApprovedButtons();
       return;
     }
@@ -1848,18 +2000,16 @@
             ? extraction.options[0].amount
             : null);
 
-    const candidates = document.querySelectorAll(
-      "button, a, input[type='submit'], input[type='button'], [role='button']"
-    );
+    const candidates = document.querySelectorAll(CHECKOUT_GATE_CANDIDATE_SELECTOR);
     let newlyAdded = false;
     for (const el of candidates) {
-      if (isAddToCartButton(el)) {
-        // Never lock Add to Cart; clean any stale lock attributes
+      if (isAddToCartButton(el) || isProductBuyNowCaptureTrigger(el)) {
+        // Never lock Add to Cart or standard product-page Buy Now navigation; clean any stale lock attributes
         releaseStaleLockOnAddToCart(el);
         continue;
       }
       if (isProductIngressButton(el)) {
-        // Lock Instant-Buy ("Buy Now" / "Pay Now") on product pages & Checkout inside Slide-Out Cart Drawers
+        // Lock direct immediate payment ("Pay Now" / "1-Click") on product pages & Checkout inside Slide-Out Cart Drawers
         interceptButton(el, defaultAmountToBind);
         newlyAdded = true;
       }
