@@ -8,13 +8,79 @@
  * - Relays API requests to Spring Boot backend (http://localhost:8080) to avoid HTTPS->HTTP mixed-content blocks on external stores
  */
 
-const EXTENSION_BUILD_ID = "pg-universal-v3.3";
+const EXTENSION_BUILD_ID = "pg-universal-v3.4";
 
 const DEFAULT_CONFIG = {
   apiBaseUrl: "http://localhost:8080",
   version: "1.0.0",
   buildId: EXTENSION_BUILD_ID
 };
+
+// High-DOM non-commerce hosts skipped for auto-injection unless navigating to a payment/checkout path
+const NON_COMMERCE_EXCLUDED_HOSTS = new Set([
+  "youtube.com",
+  "youtu.be",
+  "music.youtube.com",
+  "twitch.tv",
+  "docs.google.com",
+  "mail.google.com",
+  "drive.google.com",
+  "meet.google.com",
+  "calendar.google.com",
+  "classroom.google.com",
+  "github.com",
+  "gitlab.com",
+  "chatgpt.com",
+  "claude.ai",
+  "gemini.google.com",
+  "perplexity.ai",
+  "stackoverflow.com",
+  "wikipedia.org",
+  "reddit.com",
+  "x.com",
+  "twitter.com",
+  "linkedin.com",
+  "discord.com",
+  "slack.com",
+  "web.whatsapp.com",
+  "figma.com",
+  "notion.so",
+  "canva.com"
+]);
+
+const PAYMENT_PATH_OVERRIDE_RX =
+  /\/(checkout|checkouts|paid_memberships|subscriptions|billing|pay|payment|payments|purchase|cart|shopping-cart|shoppingcart|upgrade|plans)(\/|$|\?)/i;
+
+function isNonCommerceUrl(urlString) {
+  if (!urlString || (!urlString.startsWith("http://") && !urlString.startsWith("https://"))) {
+    return true;
+  }
+  try {
+    const parsed = new URL(urlString);
+    const host = (parsed.hostname || "").toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+    const pathname = parsed.pathname || "";
+
+    // Always skip our own local Next.js Parent Portal (localhost:3000)
+    if ((host === "localhost" || host === "127.0.0.1") && parsed.port === "3000") {
+      return true;
+    }
+
+    // Payment-Path Safety Override: never skip checkout/paid-membership/billing paths
+    if (PAYMENT_PATH_OVERRIDE_RX.test(pathname)) {
+      return false;
+    }
+
+    if (NON_COMMERCE_EXCLUDED_HOSTS.has(host)) {
+      return true;
+    }
+    for (const excluded of NON_COMMERCE_EXCLUDED_HOSTS) {
+      if (host.endsWith("." + excluded)) {
+        return true;
+      }
+    }
+  } catch (_) {}
+  return false;
+}
 
 const AI_EXTRACTION_CACHE_TTL_MS = 5 * 60 * 1000;
 const AI_EXTRACTION_CACHE_MAX_ENTRIES = 50;
@@ -186,6 +252,7 @@ async function relayCommerceAiExtraction(payload, forceRefresh = false) {
 // Helper: Ensure content script and CSS are injected into a tab
 async function ensureContentScriptInTab(tabId, url) {
   if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
+  if (isNonCommerceUrl(url)) return;
 
   try {
     const ping = await chrome.tabs.sendMessage(tabId, { type: "PING" }).catch(() => null);
@@ -242,10 +309,10 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   }
 });
 
-// Tab Navigation / URL Update listener: Auto-injects whenever a web page navigates or completes loading
+// Tab Navigation / URL Update listener: Auto-injects only on non-excluded commerce-eligible pages
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status === "complete" || changeInfo.url) {
-    if (tab && tab.url && (tab.url.startsWith("http://") || tab.url.startsWith("https://"))) {
+  if (changeInfo.status === "complete") {
+    if (tab && tab.url && !isNonCommerceUrl(tab.url)) {
       ensureContentScriptInTab(tabId, tab.url);
     }
   }

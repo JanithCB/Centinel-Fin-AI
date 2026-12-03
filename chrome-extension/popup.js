@@ -259,7 +259,7 @@ function inferCategoryFromHostname(hostname) {
   return "SHOPPING";
 }
 
-const EXTENSION_BUILD_ID = "pg-universal-v3.3";
+const EXTENSION_BUILD_ID = "pg-universal-v3.4";
 
 function getRootStoreDomain(hostnameOrUrl) {
   let host = String(hostnameOrUrl || "").toLowerCase().trim();

@@ -561,7 +561,7 @@
       );
       if (hasCardInput) return true;
 
-      const bodyText = document.body.innerText || document.body.textContent || "";
+      const bodyText = document.body.textContent || "";
       if (STRUCTURAL_SUMMARY_LANDMARK_RX.test(bodyText) && STRUCTURAL_PRICE_SIGNAL_RX.test(bodyText)) {
         return true;
       }
@@ -570,14 +570,133 @@
     return false;
   }
 
+  let _cartPageMemo = { href: "", result: false, ts: 0 };
+
+  function invalidateCartPageMemo() {
+    _cartPageMemo = { href: "", result: false, ts: 0 };
+  }
+
   function isDedicatedCartOrCheckoutPage() {
-    return (
+    const href = (typeof window !== "undefined" && window.location && window.location.href) || "";
+    const now = Date.now();
+    if (_cartPageMemo.href === href && now - _cartPageMemo.ts < 300) {
+      return _cartPageMemo.result;
+    }
+    const result =
       isCartOrCheckoutPath(
         window.location.pathname || "",
         window.location.search || "",
         window.location.hostname || ""
-      ) || hasStructuralCartOrCheckoutSignals()
-    );
+      ) || hasStructuralCartOrCheckoutSignals();
+    _cartPageMemo = { href, result, ts: now };
+    return result;
+  }
+
+  // High-DOM non-commerce hosts excluded from active observers unless on a payment/checkout path
+  const NON_COMMERCE_EXCLUDED_HOSTS = new Set([
+    "youtube.com",
+    "youtu.be",
+    "music.youtube.com",
+    "twitch.tv",
+    "docs.google.com",
+    "mail.google.com",
+    "drive.google.com",
+    "meet.google.com",
+    "calendar.google.com",
+    "classroom.google.com",
+    "github.com",
+    "gitlab.com",
+    "chatgpt.com",
+    "claude.ai",
+    "gemini.google.com",
+    "perplexity.ai",
+    "stackoverflow.com",
+    "wikipedia.org",
+    "reddit.com",
+    "x.com",
+    "twitter.com",
+    "linkedin.com",
+    "discord.com",
+    "slack.com",
+    "web.whatsapp.com",
+    "figma.com",
+    "notion.so",
+    "canva.com"
+  ]);
+
+  const PAYMENT_PATH_OVERRIDE_RX =
+    /\/(checkout|checkouts|paid_memberships|subscriptions|billing|pay|payment|payments|purchase|cart|shopping-cart|shoppingcart|upgrade|plans)(\/|$|\?)/i;
+
+  function isNonCommerceExcludedUrl(urlString) {
+    const target = urlString !== undefined ? urlString : (window.location && window.location.href) || "";
+    if (!target || (!target.startsWith("http://") && !target.startsWith("https://"))) {
+      return true;
+    }
+    try {
+      const parsed = new URL(target);
+      const host = (parsed.hostname || "").toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+      const pathname = parsed.pathname || "";
+
+      if ((host === "localhost" || host === "127.0.0.1") && parsed.port === "3000") {
+        return true;
+      }
+
+      if (PAYMENT_PATH_OVERRIDE_RX.test(pathname)) {
+        return false;
+      }
+
+      if (NON_COMMERCE_EXCLUDED_HOSTS.has(host)) {
+        return true;
+      }
+      for (const excluded of NON_COMMERCE_EXCLUDED_HOSTS) {
+        if (host.endsWith("." + excluded)) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function hasCommercePageSignals() {
+    if (isNonCommerceExcludedUrl(window.location && window.location.href)) {
+      return false;
+    }
+    if (isDedicatedCartOrCheckoutPage()) {
+      return true;
+    }
+    if (isSingleProductDetailPath((window.location && window.location.pathname) || "")) {
+      return true;
+    }
+    try {
+      if (
+        document.querySelector(
+          "meta[property='product:price:amount'], meta[property='og:price:amount'], [itemprop='price'], input[autocomplete*='cc-' i]"
+        )
+      ) {
+        return true;
+      }
+      const jsonLdNodes = document.querySelectorAll("script[type='application/ld+json']");
+      for (const node of jsonLdNodes) {
+        const txt = node.textContent || "";
+        if (/"@type"\s*:\s*"[^"]*(Product|Offer|VideoGame|SoftwareApplication)/i.test(txt) || /"priceCurrency"/i.test(txt)) {
+          return true;
+        }
+      }
+      const candidates = document.querySelectorAll(CHECKOUT_GATE_CANDIDATE_SELECTOR);
+      const maxCheck = Math.min(candidates.length, 120);
+      for (let i = 0; i < maxCheck; i++) {
+        const el = candidates[i];
+        if (
+          isAddToCartButton(el) ||
+          isProductBuyNowCaptureTrigger(el) ||
+          isInstantBuyButton(el) ||
+          matchesCheckoutGateSignals(el)
+        ) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   /**
@@ -1952,7 +2071,7 @@
       (allowCustomDivSpan && (tagName === "DIV" || tagName === "SPAN"));
     if (!isClickableTag) return null;
 
-    const visibleText = (element.innerText || element.textContent || "").replace(/\s+/g, " ").trim();
+    const visibleText = (element.textContent || "").replace(/\s+/g, " ").trim();
     const rawVal = element.value || (element.getAttribute ? element.getAttribute("value") : "");
     const inputVal = tagName === "INPUT" && rawVal ? String(rawVal).replace(/\s+/g, " ").trim() : "";
     const ariaLabel = (element.getAttribute ? element.getAttribute("aria-label") : "") || "";
@@ -2326,7 +2445,10 @@
     isExtensionContextValid,
     buildCompactVisibleSnapshot,
     buildAiExtractionRequestPayload,
-    mergeAiExtractionIntoPageResult
+    mergeAiExtractionIntoPageResult,
+    isNonCommerceExcludedUrl,
+    hasCommercePageSignals,
+    getPerfModeState: () => ({ ...perfModeState })
   };
 
   if (window.__PARENTGUARD_CONTENT_INITIALIZED__) {
@@ -2764,15 +2886,58 @@
     }
   }
 
-  function scanPage() {
-    const extraction = extractPageProducts();
-    if (extraction && Array.isArray(extraction.options) && extraction.options[0] && extraction.options[0].currency) {
-      lastLockCurrencyCode = extraction.options[0].currency;
-    } else if (extraction && extraction.cartCurrency) {
-      lastLockCurrencyCode = extraction.cartCurrency;
+  const perfModeState = {
+    mode: "INIT",
+    observerAttached: false,
+    lastScanSkippedHidden: false
+  };
+
+  function startObserverIfNeeded() {
+    if (perfModeState.observerAttached || !document.body) return;
+    // Observe childList only (NO characterData) so video clocks/timers/live-chat text ticks never cause scan storms
+    observer.observe(document.body, { childList: true, subtree: true });
+    perfModeState.observerAttached = true;
+  }
+
+  function stopObserver() {
+    if (!perfModeState.observerAttached) return;
+    try {
+      observer.disconnect();
+    } catch (_) {}
+    perfModeState.observerAttached = false;
+  }
+
+  function scanPage(options = {}) {
+    if (typeof document !== "undefined" && document.hidden === true) {
+      perfModeState.lastScanSkippedHidden = true;
+      return;
+    }
+    perfModeState.lastScanSkippedHidden = false;
+
+    if (isNonCommerceExcludedUrl(window.location && window.location.href)) {
+      stopObserver();
+      perfModeState.mode = "EXCLUDED";
+      return;
     }
 
-    if (isDedicatedCartOrCheckoutPage()) {
+    invalidateCartPageMemo();
+    const isCartPage = isDedicatedCartOrCheckoutPage();
+
+    // On non-cart pages, stay completely dormant (0% CPU) if no commerce signals exist
+    if (!isCartPage && !options.fromMutation && !hasCommercePageSignals()) {
+      stopObserver();
+      perfModeState.mode = "DORMANT";
+      return;
+    }
+
+    perfModeState.mode = "ACTIVE";
+    startObserverIfNeeded();
+
+    if (isCartPage) {
+      const extraction = extractPageProducts();
+      if (extraction && extraction.cartCurrency) {
+        lastLockCurrencyCode = extraction.cartCurrency;
+      }
       const liveTotal = extraction && typeof extraction.cartTotal === "number" ? extraction.cartTotal : 0;
       lockCartPaymentGateButtonsSynchronously(liveTotal);
       verifyAndUnlockApprovedButtons();
@@ -2782,12 +2947,20 @@
       return;
     }
 
-    const defaultAmountToBind =
-      extraction && extraction.activePrice
-        ? extraction.activePrice
-        : (extraction && Array.isArray(extraction.options) && extraction.options.length === 1
-            ? extraction.options[0].amount
-            : null);
+    // Avoid redundant 5-tier full-DOM extraction on product-page mutations; reuse lastScrapedActivePrice
+    let defaultAmountToBind = lastScrapedActivePrice;
+    if (!options.fromMutation) {
+      const extraction = extractPageProducts();
+      if (extraction && Array.isArray(extraction.options) && extraction.options[0] && extraction.options[0].currency) {
+        lastLockCurrencyCode = extraction.options[0].currency;
+      }
+      defaultAmountToBind =
+        extraction && extraction.activePrice
+          ? extraction.activePrice
+          : (extraction && Array.isArray(extraction.options) && extraction.options.length === 1
+              ? extraction.options[0].amount
+              : null);
+    }
 
     const candidates = document.querySelectorAll(CHECKOUT_GATE_CANDIDATE_SELECTOR);
     let newlyAdded = false;
@@ -2810,15 +2983,28 @@
   }
 
   let scanTimeout = null;
-  function scheduleScan() {
+  function scheduleScan(fromMutation = false) {
+    if (typeof document !== "undefined" && document.hidden === true) {
+      perfModeState.lastScanSkippedHidden = true;
+      return;
+    }
     if (scanTimeout) clearTimeout(scanTimeout);
-    scanTimeout = setTimeout(scanPage, 200);
+    const delayMs = fromMutation ? 500 : 200;
+    scanTimeout = setTimeout(() => {
+      const run = () => scanPage({ fromMutation });
+      if (fromMutation && typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(run, { timeout: 1000 });
+      } else {
+        run();
+      }
+    }, delayMs);
   }
 
   const observer = new MutationObserver((mutations) => {
+    if (typeof document !== "undefined" && document.hidden === true) return;
     let hasRelevantChanges = false;
     for (const mutation of mutations) {
-      if (mutation.addedNodes.length > 0 || mutation.removedNodes.length > 0 || mutation.type === "characterData") {
+      if (mutation.addedNodes.length > 0 || mutation.removedNodes.length > 0) {
         const targetEl =
           mutation.target && mutation.target.nodeType === Node.ELEMENT_NODE
             ? mutation.target
@@ -2831,29 +3017,35 @@
       }
     }
     if (hasRelevantChanges) {
-      scheduleScan();
+      scheduleScan(true);
     }
   });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => {
-      scanPage();
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      scanPage({ fromMutation: false });
     });
   } else {
-    scanPage();
-    if (document.body) {
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    }
+    scanPage({ fromMutation: false });
   }
 
-  window.addEventListener("popstate", scheduleScan);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && perfModeState.mode === "ACTIVE") {
+      scheduleScan(false);
+    }
+  });
+
+  window.addEventListener("popstate", () => {
+    invalidateCartPageMemo();
+    scheduleScan(false);
+  });
   try {
     const origPushState = history.pushState;
     if (origPushState) {
       history.pushState = function () {
         const result = origPushState.apply(this, arguments);
-        scheduleScan();
+        invalidateCartPageMemo();
+        scheduleScan(false);
         return result;
       };
     }
@@ -2861,13 +3053,16 @@
     if (origReplaceState) {
       history.replaceState = function () {
         const result = origReplaceState.apply(this, arguments);
-        scheduleScan();
+        invalidateCartPageMemo();
+        scheduleScan(false);
         return result;
       };
     }
   } catch (_) {}
 
   setInterval(() => {
+    if (typeof document !== "undefined" && document.hidden === true) return;
+    if (perfModeState.mode !== "ACTIVE") return;
     if (interceptedButtons.size > 0 || isDedicatedCartOrCheckoutPage()) {
       verifyAndUnlockApprovedButtons();
     }
