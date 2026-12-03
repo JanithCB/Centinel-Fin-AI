@@ -39,6 +39,31 @@
         "http://*/*",
         "https://*/*"
       ],
+      "exclude_matches": [
+        "*://www.youtube.com/watch*",
+        "*://www.youtube.com/shorts*",
+        "*://www.youtube.com/live*",
+        "*://www.youtube.com/results*",
+        "*://m.youtube.com/watch*",
+        "*://youtu.be/*",
+        "*://music.youtube.com/*",
+        "*://mail.google.com/*",
+        "*://docs.google.com/*",
+        "*://drive.google.com/*",
+        "*://meet.google.com/*",
+        "*://calendar.google.com/*",
+        "*://classroom.google.com/*",
+        "*://github.com/*",
+        "*://gitlab.com/*",
+        "*://chatgpt.com/*",
+        "*://claude.ai/*",
+        "*://gemini.google.com/*",
+        "*://perplexity.ai/*",
+        "*://stackoverflow.com/*",
+        "*://*.wikipedia.org/*",
+        "*://web.whatsapp.com/*",
+        "*://localhost:3000/*"
+      ],
       "css": [
         "overlay.css"
       ],
