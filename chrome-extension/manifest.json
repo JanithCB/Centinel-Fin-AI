@@ -61,8 +61,11 @@
         "*://perplexity.ai/*",
         "*://stackoverflow.com/*",
         "*://*.wikipedia.org/*",
-        "*://web.whatsapp.com/*",
-        "*://localhost:3000/*"
+        "*://web.whatsapp.com/*"
+      ],
+      "exclude_globs": [
+        "*://localhost:3000/*",
+        "*://127.0.0.1:3000/*"
       ],
       "css": [
         "overlay.css"
