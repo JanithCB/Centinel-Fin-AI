@@ -349,7 +349,7 @@
 
   <!-- SCREEN-SPACE ZERO-OVERLAP LABELS LAYER -->
   <div id="label-layer">
-    <div id="fw1-alert-badge">HTTP 403 // BLOCKED AT FW-1</div>
+    <div id="fw1-alert-badge">PLANNED IDS // HTTP 403 AT FW-1</div>
   </div>
 
   <!-- TOP HEADER BAR (Matches Main Centinel Fin AI Header.tsx) -->
@@ -388,10 +388,10 @@
         D · AI FALLBACK
       </button>
       <button id="sim-btn-webhook" onclick="setSimulationMode('webhook')" class="px-2.5 py-1 text-[10px] uppercase neo-btn-flat bg-white text-[#151515]">
-        B · WEBHOOK → AI
+        B · WEBHOOK → RULES
       </button>
       <button id="sim-btn-attack" onclick="setSimulationMode('attack')" class="px-2.5 py-1 text-[10px] uppercase neo-btn-flat bg-[#FF8F7C] text-[#151515]">
-        C · IDS BLOCK
+        C · IDS (PLANNED)
       </button>
     </div>
 
@@ -419,7 +419,7 @@
       <button onclick="setSimulationMode('approval')" class="mob-sim-btn px-2 py-1 text-[9.5px] uppercase neo-btn-flat bg-white text-[#151515]" data-mode="approval">A · RSA</button>
       <button onclick="setSimulationMode('ai_fallback')" class="mob-sim-btn px-2 py-1 text-[9.5px] uppercase neo-btn-flat bg-white text-[#151515]" data-mode="ai_fallback">D · AI</button>
       <button onclick="setSimulationMode('webhook')" class="mob-sim-btn px-2 py-1 text-[9.5px] uppercase neo-btn-flat bg-white text-[#151515]" data-mode="webhook">B · N8N</button>
-      <button onclick="setSimulationMode('attack')" class="mob-sim-btn px-2 py-1 text-[9.5px] uppercase neo-btn-flat bg-[#FF8F7C] text-[#151515]" data-mode="attack">C · IDS</button>
+      <button onclick="setSimulationMode('attack')" class="mob-sim-btn px-2 py-1 text-[9.5px] uppercase neo-btn-flat bg-[#FF8F7C] text-[#151515]" data-mode="attack">C · IDS*</button>
     </div>
   </div>
 
@@ -652,7 +652,7 @@
         cw1Short: "ACP-1 · ENC-1 · VULN-1",
         displayName: "Client Tier: Parent Portal & Child Extension",
         tagline: "Next.js 16 Parent Portal + Manifest V3 3-Layer Extractor & Universal Checkout Gate",
-        plainSummary: "Parents review single and multi-item Cart Manifest requests in the Approvals Center with full untruncated product titles, clickable per-item product links, merchant homepage verification, and a live RSA-2048 Cryptographic Proof Modal. Meanwhile, the Manifest V3 Chrome Extension (pg-universal-v3.3) runs a 3-layer extraction pipeline: universal product & ranked cart DOM extraction (with split-node price assembly and confidence scoring), silent Add-to-Cart URL capture, fail-closed cart/checkout payment locking, and automatic Layer 3 Gemini AI fallback when DOM confidence is LOW—unlocking only after zero-fallback WebCrypto RSA-2048 verification.",
+        plainSummary: "Parents review single and multi-item Cart Manifest requests in the Approvals Center with full untruncated product titles, clickable per-item product links, official merchant homepage links, and a live RSA-2048 Cryptographic Proof Modal. Meanwhile, the Manifest V3 Chrome Extension (pg-universal-v3.3) runs a 3-layer extraction pipeline: universal product & ranked cart DOM extraction (with split-node price assembly and confidence scoring), silent Add-to-Cart URL capture, fail-closed cart/checkout payment locking, and automatic Layer 3 Gemini AI fallback when DOM confidence is LOW—unlocking only after zero-fallback WebCrypto RSA-2048 verification.",
         status: "operational",
         accentHex: "#B9A7FF",
         color: 0xB9A7FF,
@@ -661,12 +661,12 @@
         focusLookAt: [0, 0.7, 10.5],
         focusZoom: 1.55,
         cw1: {
-          acp: "ACP-1: Supabase OAuth2 Session Gate & Role-Aware Guard (ROLE_PARENT vs ROLE_CHILD)",
-          fw: "FW-1: Edge Reverse Proxy + Strict Browser Content-Security-Policy (CSP)",
-          enc: "ENC-1: HTTPS / TLS 1.3 In-Transit + Zero-Fallback WebCrypto RSA-2048 Verification",
-          vuln: "VULN-1: Checkout Tampering, Cart Item Substitution, Price Manipulation & Clickjacking",
+          acp: "ACP-1: Supabase OAuth2 Session Gate (Next.js Middleware) & Role-Aware Guard (ROLE_PARENT vs ROLE_CHILD)",
+          fw: "FW-1: Extension CORS Allowlist (Production CSP / HSTS / X-Frame-Options Headers Planned)",
+          enc: "ENC-1: Zero-Fallback WebCrypto RSA-2048 Signature Verification (Local HTTP Dev / Prod TLS Planned)",
+          vuln: "VULN-1: Checkout Tampering, Cart Item Substitution, Price Manipulation & Unauthorized Unlock",
           algo: "WebCrypto API (RSASSA-PKCS1-v1_5 / SHA-256) + Ranked Cart Extractor + Layer 3 AI Confidence Fallback",
-          proto: "TLS 1.3 (ECDHE), HSTS, CSP, X-Frame-Options: DENY, Background Service Worker Relay",
+          proto: "Bearer JWT Session + Background Service Worker Relay (HSTS / CSP / X-Frame-Options Planned)",
           sys: "Browser DOM Sandbox + Manifest V3 Service Worker Relay (5-Min SHA-256 AI Cache & 8s Timeout)"
         },
         files: [
@@ -690,7 +690,7 @@
           "Extraction Engine": "Ranked DOM + Layer 3 Gemini Fallback",
           "Client Crypto": "WebCrypto RSA-2048 (Zero-Fallback)"
         },
-        boundary: "Untrusted Client Browser DOM -> Edge L3 Router -> Firewall FW-1",
+        boundary: "Untrusted Client Browser DOM -> Edge L3 Router -> Ingress Gate FW-1",
         inputs: "Ranked DOM Cart/Product Extraction, Low-Confidence Snapshot (<=2500 chars), Parent Approval Decision, Bearer JWT",
         outputs: "Canonical Purchase Request (POST /api/v1/purchase-requests), AI Snapshot Relay, Verified Checkout Unlock",
         controls: [
@@ -698,19 +698,20 @@
           { name: "Layer 3 Gemini AI Extraction Fallback", status: "operational", desc: "When local DOM confidence is LOW, relays a bounded <=2500-char visible snapshot via background.js (5-min SHA-256 cache, 8s timeout) to /api/v1/ai/extract-commerce-context." },
           { name: "Universal Cart/Checkout Gate & Instant-Buy Lock", status: "operational", desc: "Keeps Add-to-Cart unlocked while silently capturing product URLs, locks Buy Now/Pay Now on product pages, and enforces fail-closed /cart limits." },
           { name: "4-Layer Anti-Tamper & WebCrypto Verifier", status: "operational", desc: "Validates RSA-2048 signatures via crypto.subtle with zero fallback bypass, checking amount ceiling, exact item/edition match, canonical URL path, and 24-hour expiration." },
-          { name: "Parent Approvals & Merchant Homepage Strip", status: "operational", desc: "Displays full untruncated product titles, safe clickable per-item product links, official merchant homepage verification links, and CryptographicProofModal." }
+          { name: "Parent Approvals & Merchant Homepage Strip", status: "operational", desc: "Displays full untruncated product titles, safe clickable per-item product links, official merchant homepage verification links, and CryptographicProofModal." },
+          { name: "Strict Browser Security Headers (CSP / HSTS)", status: "planned", desc: "Production Content-Security-Policy, HSTS, and X-Frame-Options: DENY headers in Next.js config and reverse proxy." }
         ]
       },
       fw_edge: {
         id: "fw_edge",
         code: "FW-1",
-        badgeLabel: "FIREWALL FW-1",
-        zoneLabel: "DMZ PERIMETER // INGRESS FILTER",
-        shortLabel: "EDGE IDS FW-1",
-        cw1Short: "FW-1 · IDS · HTTP 403/429",
-        displayName: "FW-1: Edge Perimeter & IDS Firewall",
-        tagline: "Default-Deny Ingress Filter, AI & API Rate Limiting, Request Inspection & CORS Gateway",
-        plainSummary: "Every external request from the Parent Portal, Child Chrome Extension, or n8n Bank Webhook passes through FW-1 before touching Spring Boot domain logic. It enforces strict CORS (permitting chrome-extension://* origins), requires authenticated Bearer JWTs on /api/v1/ai/extract-commerce-context, and throttles live AI extraction bursts to 10 req/min per user with HTTP 429.",
+        badgeLabel: "INGRESS GATE FW-1",
+        zoneLabel: "EDGE PERIMETER // INGRESS & CORS GATE",
+        shortLabel: "INGRESS FW-1",
+        cw1Short: "FW-1 · CORS · AI 429",
+        displayName: "FW-1: Application Ingress, CORS & AI Rate-Limit Gate",
+        tagline: "Spring Security JWT Filter, Extension CORS Gateway & Per-User AI Rate Limiter",
+        plainSummary: "External requests from the Parent Portal, Child Chrome Extension, and n8n webhook enter through Spring Security, WebMvcConfig CORS rules (permitting chrome-extension://* origins), RequestLoggingFilter, and Jakarta @Valid payload checks. Live Gemini extraction calls are throttled to 10 req/min per user (HTTP 429). Dedicated SQLi/XSS IntrusionDetectionFilter and global rate limiting are planned for production hardening.",
         status: "operational",
         accentHex: "#FF8F7C",
         color: 0xFF8F7C,
@@ -719,13 +720,13 @@
         focusLookAt: [0, 0.7, 4.4],
         focusZoom: 1.75,
         cw1: {
-          acp: "ACP-3 Pre-Gate: Default-Deny Ingress Policy, JWT Guard & Strict CORS Allowed-Origins",
-          fw: "FW-1: Host Stateful Firewall (Ports 80/443 only) + Request Validation & CORS Filter",
-          enc: "ENC-1/2: TLS 1.3 Termination & Strict HSTS Transport Enforcement",
-          vuln: "VULN-1/3: Unauthorized AI API Abuse, CSRF/CORS Spoofing & DoS Rate Floods",
-          algo: "Jakarta Bean Validation (@Valid) + Per-User Sliding-Window Rate Limiter (10 req/min)",
-          proto: "HTTPS TLS 1.3 Inspection + HTTP 401/403 Forbidden / 429 Too Many Requests",
-          sys: "Spring Security Filter Chain + GlobalExceptionHandler Boundary Enforcement"
+          acp: "ACP-3 Pre-Gate: Spring Security Authenticated Filter Chain & Strict CORS Allowed-Origins",
+          fw: "FW-1: WebMvcConfig CORS Gateway + Per-User AI Limiter (Dedicated IDS Filter Planned)",
+          enc: "ENC-1/2: Bearer JWT Verification on Protected Routes (Production TLS 1.3 & HSTS Planned)",
+          vuln: "VULN-1/3: Unauthorized AI API Abuse, CORS Spoofing & Malformed Payloads (IDS SQLi/XSS Planned)",
+          algo: "Jakarta Bean Validation (@Valid) + Per-User Sliding-Window AI Rate Limiter (10 req/min)",
+          proto: "HTTP 401/403 Auth Enforcement + HTTP 429 Too Many Requests on AI Endpoint",
+          sys: "Spring Security Filter Chain + RequestLoggingFilter + GlobalExceptionHandler"
         },
         files: [
           "src/main/java/com/centinel/finai/config/WebMvcConfig.java",
@@ -734,18 +735,20 @@
           "src/main/java/com/centinel/finai/controller/GlobalExceptionHandler.java"
         ],
         metrics: {
-          "Ingress Ports": "TCP 80 / 443 (HTTPS Only)",
           "AI Endpoint Guard": "Authenticated JWT + @Valid Payload",
           "AI Rate Limiting": "Sliding-Window (10 req/min -> 429)",
-          "CORS Gateway": "Strict + chrome-extension://* Allowed"
+          "CORS Gateway": "WebMvcConfig + chrome-extension://*",
+          "IDS / Global Limiter": "Planned (Not Yet Implemented)"
         },
-        boundary: "Public Internet Ingress -> FW-1 DMZ Perimeter -> Spring Boot Core VPC",
-        inputs: "External HTTPS Requests, Extension AI Fallback Calls, Webhook Payloads",
-        outputs: "Sanitized Ingress Stream to Spring DispatcherServlet (or HTTP 401/403/429 Drop)",
+        boundary: "Client / Extension / n8n -> Spring Security & CORS Gate -> Domain Controllers",
+        inputs: "API Requests, Extension AI Fallback Calls, Ingestion Webhooks",
+        outputs: "Authorized & Validated Requests to Controllers (or HTTP 401/403/429 Reject)",
         controls: [
           { name: "Spring Security & JWT Ingress Gate", status: "operational", desc: "Blocks unauthenticated calls to purchase and AI extraction endpoints before controller execution." },
           { name: "AI Sliding-Window Rate Limiter", status: "operational", desc: "Throttles live Gemini extraction bursts at 10 req/min per user via GlobalExceptionHandler (HTTP 429)." },
-          { name: "Extension CORS Gateway", status: "operational", desc: "Enforces strict origin whitelisting in WebMvcConfig, accommodating chrome-extension://*." }
+          { name: "Extension CORS Gateway", status: "operational", desc: "Enforces origin allowlisting in WebMvcConfig, permitting chrome-extension://* and local portal origins." },
+          { name: "IntrusionDetectionFilter (SQLi / XSS)", status: "planned", desc: "Planned servlet filter to inspect request parameters for SQLi/XSS signatures and drop with HTTP 403." },
+          { name: "Global Ingress Rate Limiter & Security Headers", status: "planned", desc: "Planned global token-bucket throttling across all endpoints plus HSTS, CSP, and X-Frame-Options headers." }
         ]
       },
       ingestion_pipeline: {
@@ -754,10 +757,10 @@
         badgeLabel: "NODE 02",
         zoneLabel: "ZONE 02 // BANK WEBHOOK",
         shortLabel: "N8N WEBHOOK",
-        cw1Short: "ACP-2 · ENC-2 · VULN-2",
-        displayName: "Ingestion Gateway: n8n Bank Webhook & Parser",
-        tagline: "Automated Bank Notification Capture, HMAC Guard & SHA-256 Dedup",
-        plainSummary: "Listens for automated financial notification feeds and SMS alerts dispatched by n8n. Verifies authenticity using constant-time HMAC-SHA256 signatures and computes SHA-256 content hashes to block replay duplicates. Parses merchant, currency, and exact amount using Java BigDecimal to eliminate floating-point drift.",
+        cw1Short: "ACP-2 · KEY · DEDUP",
+        displayName: "Ingestion Gateway: n8n Transaction Message Endpoint & Parser",
+        tagline: "Automated Bank Alert Capture, Constant-Time API Key Guard & Message-ID Dedup",
+        plainSummary: "Receives bank SMS and transaction alerts at POST /api/v1/ingestion/transaction-messages. Authenticates requests using a constant-time X-INGESTION-API-KEY comparison (MessageDigest.isEqual), ignores duplicates by externalMessageId + source + userReference, and extracts merchant, currency, and exact BigDecimal amounts.",
         status: "operational",
         accentHex: "#8DDAFF",
         color: 0x8DDAFF,
@@ -766,45 +769,47 @@
         focusLookAt: [9.2, 0.7, 1.5],
         focusZoom: 1.65,
         cw1: {
-          acp: "ACP-2: IngestionApiKeyInterceptor (X-API-KEY & HMAC Header Gate)",
-          fw: "FW-1: Edge Webhook Rate-Limiter & IP Whitelisting Filter",
-          enc: "ENC-2: TLS 1.3 Channel + SHA-256 Deduplication + HMAC-SHA256 Signature",
-          vuln: "VULN-2: Webhook Replay Attacks, Spoofed Bank SMS & Timing Side-Channels",
-          algo: "SHA-256 Message Fingerprinting + Constant-Time HMAC-SHA256 Verification",
-          proto: "HTTPS POST /api/ingestion/webhook with X-API-KEY & X-HMAC-Signature",
-          sys: "Burst Rate-Limiting Filter & Dead-Letter Reject Queue for Invalid Payloads"
+          acp: "ACP-2: IngestionApiKeyInterceptor (X-INGESTION-API-KEY Header Gate)",
+          fw: "FW-1: Interceptor Pre-Controller Validation (IP Whitelisting & Dead-Letter Queue Planned)",
+          enc: "ENC-2: Constant-Time API Key Comparison (HMAC-SHA256 Payload Signing Planned)",
+          vuln: "VULN-2: Unauthorized Webhook Ingestion, Timing Side-Channels & Duplicate Alert Replay",
+          algo: "Constant-Time MessageDigest.isEqual() Key Check + Composite Message-ID Deduplication",
+          proto: "POST /api/v1/ingestion/transaction-messages with X-INGESTION-API-KEY",
+          sys: "IngestionApiKeyInterceptor + IngestionService Duplicate Guard + BigDecimal Parser"
         },
         files: [
           "src/main/java/com/centinel/finai/controller/IngestionController.java",
           "src/main/java/com/centinel/finai/config/IngestionApiKeyInterceptor.java",
+          "src/main/java/com/centinel/finai/service/IngestionService.java",
           "src/main/java/com/centinel/finai/service/TransactionMessageParserService.java",
           "feed_mock_data.ps1"
         ],
         metrics: {
-          "Webhook Ingress": "POST /api/ingestion/webhook",
-          "HMAC Guard": "HMAC-SHA256 (Constant-Time Compare)",
-          "Replay Defense": "SHA-256 Digest Fingerprint",
+          "Webhook Ingress": "POST /api/v1/ingestion/transaction-messages",
+          "Auth Header": "X-INGESTION-API-KEY (Constant-Time)",
+          "Replay Defense": "externalMessageId + source + userRef",
           "Currency Precision": "Java BigDecimal (Zero Float Drift)"
         },
-        boundary: "External n8n Automation Engine -> Firewall FW-1 -> IngestionController",
-        inputs: "Raw Bank SMS / Notification JSON, X-API-KEY, X-HMAC-Signature",
-        outputs: "Validated & Deduplicated IngestedMessage Entity",
+        boundary: "External n8n Automation Engine -> IngestionApiKeyInterceptor -> IngestionController",
+        inputs: "Raw Bank SMS / Notification JSON, X-INGESTION-API-KEY Header",
+        outputs: "Validated & Deduplicated IngestedMessage + Parsed Transaction Entity",
         controls: [
-          { name: "Constant-Time Key & HMAC Check", status: "operational", desc: "Uses MessageDigest.isEqual() to defeat byte-by-byte timing attacks." },
-          { name: "SHA-256 Replay Prevention", status: "operational", desc: "Computes 256-bit digest of raw message to block duplicate bank alerts." },
-          { name: "BigDecimal Regex Parser", status: "operational", desc: "Extracts merchant, currency, and exact amount without IEEE-754 precision loss." }
+          { name: "Constant-Time API Key Check", status: "operational", desc: "Verifies X-INGESTION-API-KEY using MessageDigest.isEqual() to prevent byte-by-byte timing leaks." },
+          { name: "Message-ID Duplicate Prevention", status: "operational", desc: "Detects duplicate bank alerts by externalMessageId, source, and userReference and returns DUPLICATE." },
+          { name: "BigDecimal Regex Parser", status: "operational", desc: "Extracts merchant, currency, and exact amount without IEEE-754 floating-point precision loss." },
+          { name: "HMAC-SHA256 Webhook Signing", status: "planned", desc: "Planned X-HMAC-Signature verification, IP allowlisting, and dead-letter queue for invalid payloads." }
         ]
       },
       security_core: {
         id: "security_core",
         code: "03",
         badgeLabel: "NODE 03",
-        zoneLabel: "ZONE 03 // SPRING BOOT ZERO-TRUST VPC",
+        zoneLabel: "ZONE 03 // SPRING BOOT RESOURCE SERVER",
         shortLabel: "SPRING CORE",
-        cw1Short: "ACP-3 · ENC-3 · VULN-3",
+        cw1Short: "ACP-3 · RSA-2048 · SHA-256",
         displayName: "Core Security Fortress: Spring Boot Resource Server",
         tagline: "OAuth2 JWKS Validator, RBAC, Item-Aware SHA-256 Idempotency, PII Sieve & RSA-2048 Signer",
-        plainSummary: "The central zero-trust hub of Centinel Fin AI. Enforces strict purchase request contracts, computes item-aware SHA-256 idempotency hashes (childId + domain + itemName + amount + currency), verifies Supabase JWTs and DB-authoritative parent roles, signs approved contracts with RSA-2048 (SHA256withRSA), exposes SPKI public keys for WebCrypto verification, routes authenticated Layer 3 AI extraction requests, and masks Luhn card PANs, CVVs, emails, phone numbers, and tracking URLs.",
+        plainSummary: "The central zero-trust hub of Centinel Fin AI. Enforces strict purchase request contracts, computes item-aware SHA-256 idempotency hashes (childId + domain + itemName + amount + currency), verifies Supabase JWTs and DB-authoritative parent roles, signs approved contracts with RSA-2048 (SHA256withRSA), exposes SPKI public keys for WebCrypto verification, routes authenticated Layer 3 AI extraction requests, and masks sensitive card/PII patterns and tracking URLs.",
         status: "operational",
         accentHex: "#8EF0C0",
         color: 0x8EF0C0,
@@ -814,10 +819,10 @@
         focusZoom: 1.5,
         cw1: {
           acp: "ACP-3: Spring Security Filter Chain + Authoritative DB Role Resolution (ROLE_PARENT vs ROLE_CHILD)",
-          fw: "FW-1 & FW-2: Ingress JWT/CORS Boundary + Isolated VPC Database Gate",
-          enc: "ENC-3: RSA-2048 (SHA256withRSA Signatures) + SHA-256 Idempotency & Snapshot Caching",
+          fw: "FW-1 & FW-2: Ingress JWT/CORS Boundary + Managed Database Connection Pool",
+          enc: "ENC-3: RSA-2048 (SHA256withRSA Signatures) + SHA-256 Idempotency & Snapshot Caching (AES-GCM Planned)",
           vuln: "VULN-3: Privilege Escalation, Forged Approvals, Duplicate Spam & PII Leakage",
-          algo: "RSA-2048 (SHA256withRSA) + Item-Aware SHA-256 Hashing + Luhn/PII Regex Redaction",
+          algo: "RSA-2048 (SHA256withRSA) + Item-Aware SHA-256 Hashing + Regex Card/PII Redaction",
           proto: "OAuth 2.0 Bearer JWT (JWKS Verification) + SPKI Key Discovery + Authenticated AI Relay",
           sys: "GlobalExceptionHandler + SensitiveDataMaskingService Pre-Egress Sanitization"
         },
@@ -834,16 +839,17 @@
           "Digital Signature": "RSA-2048 (SHA256withRSA)",
           "Key Discovery": "GET /api/v1/security/public-key",
           "Idempotency Engine": "Item-Aware SHA-256 Digest",
-          "AI Extraction API": "POST /api/v1/ai/extract-commerce-context"
+          "Automated Tests": "171 Backend @Test Methods"
         },
-        boundary: "Edge Firewall FW-1 -> Spring Security Filter Chain -> Internal Domain & AI Services",
+        boundary: "Ingress Gate FW-1 -> Spring Security Filter Chain -> Internal Domain & AI Services",
         inputs: "Authenticated Bearer JWT Requests, Webhook Entities, Low-Confidence Store Snapshots",
         outputs: "RSA-Signed Purchase Contracts, Schema-Validated AI Extractions, Sanitized Ledger Records",
         controls: [
           { name: "OAuth2 JWKS & RBAC Gate", status: "operational", desc: "Verifies Supabase JWT signatures and enforces authoritative ROLE_PARENT vs ROLE_CHILD roles." },
           { name: "Item-Aware SHA-256 Idempotency Engine", status: "operational", desc: "Hashes childId, domain, normalized itemName, amount, and currency to block duplicate spam while allowing distinct same-price items." },
           { name: "RSA-2048 Approval Signer & Key Discovery", status: "operational", desc: "Signs approved purchase contracts with SHA256withRSA and exposes SPKI public key at /api/v1/security/public-key." },
-          { name: "PII, Email, Phone & Smart URL Masking", status: "operational", desc: "Redacts Luhn card PANs, CVVs, emails, and phone numbers (including 07x), strips trackers and /cart paths, and keeps safe product/variant IDs." }
+          { name: "PII, Card Pattern, Email, Phone & URL Masking", status: "operational", desc: "Redacts 13-19 digit card patterns, CVVs/OTPs, card endings, account numbers, emails, and phones (including 07x), while preserving safe product/variant IDs." },
+          { name: "AES-256-GCM Field Encryption", status: "planned", desc: "Planned application-layer AES-256-GCM column encryption (@Convert AttributeConverter) for sensitive ledger fields." }
         ]
       },
       ai_engine: {
@@ -852,10 +858,10 @@
         badgeLabel: "NODE 04",
         zoneLabel: "ZONE 04 // AI PRIVACY ENCLAVE",
         shortLabel: "AI ENCLAVE",
-        cw1Short: "ACP-4 · ENC-4 · VULN-4",
+        cw1Short: "ACP-4 · PII MASK · GEMINI",
         displayName: "AI Privacy Sieve & Gemini 3.1 Flash-Lite Engine",
         tagline: "Server-Side PII Sieve + Prompt-Injection Guarded Layer 3 Commerce Extractor",
-        plainSummary: "Before any webpage snapshot or transaction text leaves Spring Boot for Google Gemini, SensitiveDataMaskingService redacts Luhn-valid card PANs, CVVs, account numbers, email addresses, and phone numbers in memory. Layer 3 structured commerce extraction (gemini-3.1-flash-lite) isolates untrusted DOM text inside <untrusted_store_snapshot> delimiters, enforces a strict JSON responseSchema at temperature 0.0, caches SHA-256 snapshot digests for 15 minutes (0 tokens on hit), and enforces a 10 req/min per-user rate limit.",
+        plainSummary: "Before any webpage snapshot leaves Spring Boot for Google Gemini, SensitiveDataMaskingService redacts 13-19 digit card numbers, CVVs/OTPs, card endings, account numbers, email addresses, and phone numbers in memory. Layer 3 structured commerce extraction (gemini-3.1-flash-lite) isolates untrusted DOM text inside <untrusted_store_snapshot> delimiters, enforces a strict JSON responseSchema at temperature 0.0, caches SHA-256 snapshot digests for 15 minutes (0 tokens on hit), and enforces a 10 req/min per-user rate limit. Bank transaction categorization is handled separately by a deterministic local rule engine.",
         status: "operational",
         accentHex: "#FFD64A",
         color: 0xFFD64A,
@@ -865,11 +871,11 @@
         focusZoom: 1.6,
         cw1: {
           acp: "ACP-4: Authenticated JWT Gate (/api/v1/ai/extract-commerce-context) & Isolated GenAI Key",
-          fw: "FW-1 & Rate Limiter: Outbound Egress Whitelist + 10 req/min Per-User Sliding Window (HTTP 429)",
-          enc: "ENC-4: Server-Side PII/PAN/Email/Phone Masking + TLS 1.3 + SHA-256 Cache Key",
+          fw: "FW-1 & Rate Limiter: 10 req/min Per-User Sliding Window (HTTP 429)",
+          enc: "ENC-4: Server-Side Card/PII/Email/Phone Regex Masking + HTTPS Egress + SHA-256 Cache Key",
           vuln: "VULN-4: Prompt Injection via Untrusted Store DOM, PII Leakage & API Cost Abuse",
-          algo: "SensitiveDataMaskingService (Luhn + PII Regex) + SHA-256 15-Min Bounded Cache (500 entries)",
-          proto: "HTTPS TLS 1.3 REST Transport with Strict Gemini responseSchema (temp 0.0)",
+          algo: "SensitiveDataMaskingService (Card/CVV/Email/Phone Regex) + SHA-256 15-Min Bounded Cache (500 entries)",
+          proto: "HTTPS REST Transport to Gemini API with Strict responseSchema (temp 0.0)",
           sys: "Untrusted Delimiter Sandbox (<untrusted_store_snapshot>) + Fail-Closed Server Sanity Validation"
         },
         files: [
@@ -881,31 +887,31 @@
         ],
         metrics: {
           "Layer 3 Model": "gemini-3.1-flash-lite (temp 0.0)",
-          "Pre-LLM Redaction": "Luhn PAN, CVV, Email, Phone & URL",
+          "Pre-LLM Redaction": "13-19d Card, CVV/OTP, Email, Phone",
           "Prompt Defense": "<untrusted_store_snapshot> + Schema",
           "Cost & Abuse Guard": "15m SHA-256 Cache + 10/min Rate Limit"
         },
         boundary: "Extension Relay -> Authenticated Spring Controller -> PII Masking Sieve -> Google Gemini API",
-        inputs: "Untrusted Store DOM Snapshot (<=2500 chars), Page Metadata, Masked Bank Transactions",
+        inputs: "Untrusted Store DOM Snapshot (<=2500 chars) & Page Metadata (Layer 3 Fallback)",
         outputs: "Schema-Validated Commerce JSON (pageType, currency, grandTotal, items, confidence)",
         controls: [
-          { name: "Server-Side PII & PAN Masking Sieve", status: "operational", desc: "Redacts Luhn-valid card PANs, CVVs, account numbers, email addresses, and phone numbers before hashing, caching, or calling Gemini." },
+          { name: "Server-Side PII & Card Pattern Masking", status: "operational", desc: "Redacts 13-19 digit card numbers, CVVs/OTPs, card endings, account numbers, email addresses, and phone numbers before hashing, caching, or calling Gemini." },
           { name: "Prompt-Injection Delimiter & Schema Lock", status: "operational", desc: "Escapes and isolates store snapshots inside <untrusted_store_snapshot> tags with system rules and strict responseSchema JSON output." },
           { name: "SHA-256 Cache & Sliding-Window Limiter", status: "operational", desc: "Caches sanitized snapshot digests for 15 minutes (max 500 entries, 0 tokens on hit) and caps live AI calls at 10 req/min per user (HTTP 429)." },
-          { name: "Tier 1 Rule Categorizer & Gemini Fallback", status: "operational", desc: "Classifies known merchants locally in <1ms and routes low-confidence commerce pages to Gemini 3.1 Flash-Lite." }
+          { name: "Deterministic Rule-Based Categorizer", status: "operational", desc: "Classifies ingested bank transactions locally in <1ms using exact merchant and keyword rules (no external LLM calls)." }
         ]
       },
       fw_db: {
         id: "fw_db",
         code: "FW-2",
-        badgeLabel: "FIREWALL FW-2",
-        zoneLabel: "VPC ISOLATION // DATA BOUNDARY",
+        badgeLabel: "DB GATE FW-2",
+        zoneLabel: "DATABASE BOUNDARY // MANAGED POOLER & PLANNED VPC",
         shortLabel: "DB GATE FW-2",
-        cw1Short: "FW-2 · PORT 5432 VPC",
-        displayName: "FW-2: Internal Database Isolation Firewall",
-        tagline: "Zero Public Internet Exposure • VPC-Only PostgreSQL Port 5432 Gate",
-        plainSummary: "Strict internal security boundary separating the application tier from the database tier. PostgreSQL port 5432 is locked within a private VPC subnet, completely unexposed to the internet, accepting connections strictly from the Spring Boot application cluster with mandatory TLS 1.3 and SCRAM-SHA-256 authentication.",
-        status: "operational",
+        cw1Short: "FW-2 · POOLER · VPC PLANNED",
+        displayName: "FW-2: Database Access Boundary & Planned VPC Hardening",
+        tagline: "Supabase-Managed Pooler + Env-Injected Credentials (Private VPC & verify-full Planned)",
+        plainSummary: "Spring Boot connects to the Supabase-managed PostgreSQL pooler (aws-0-ap-northeast-2.pooler.supabase.com:5432) using environment-injected credentials (DB_PASSWORD) and parameterized JPA queries. Private VPC subnet isolation, sslmode=verify-full, and explicit SCRAM-SHA-256 hardening are planned for production deployment.",
+        status: "planned",
         accentHex: "#B9A7FF",
         color: 0xB9A7FF,
         position: [3.8, 0, -6.8],
@@ -913,42 +919,43 @@
         focusLookAt: [3.8, 0.7, -6.8],
         focusZoom: 1.75,
         cw1: {
-          acp: "ACP-5 Pre-Gate: Mutual VPC Security Group + Least-Privilege Connection Pool",
-          fw: "FW-2: Internal Stateful Firewall restricting TCP:5432 strictly to Spring Boot IP",
-          enc: "ENC-5: Mandatory TLS 1.3 Database Wire Encryption (sslmode=verify-full)",
-          vuln: "VULN-5: Direct Port 5432 Exposure, Credential Brute-Force & Man-in-the-Middle",
-          algo: "X.509 Server Certificate Pinning + SCRAM-SHA-256 Database Authentication",
-          proto: "PostgreSQL Wire Protocol over TLS 1.3 (Rejects plaintext TCP connections)",
-          sys: "Zero-Trust Subnet Isolation: Public internet ingress to DB subnet is dropped"
+          acp: "ACP-5 Pre-Gate: Environment-Injected DB Credentials (DB_PASSWORD) + HikariCP Pool",
+          fw: "FW-2: Currently Supabase Public Pooler (Private VPC Port 5432 Lock Planned)",
+          enc: "ENC-5: Supabase-Managed Connection (Explicit sslmode=verify-full Planned)",
+          vuln: "VULN-5: SQL Injection Mitigated via JPA (Public Port Exposure & Cert Pinning Planned)",
+          algo: "Parameterized JPA Statements (SCRAM-SHA-256 & X.509 Cert Pinning Planned)",
+          proto: "PostgreSQL Wire Protocol via Supabase Pooler (Port 5432)",
+          sys: "HikariCP Connection Pool -> Supabase Pooler (Zero-Trust Private Subnet Planned)"
         },
         files: [
           "src/main/resources/application.properties"
         ],
         metrics: {
-          "PostgreSQL Port": "5432 (Non-Public, VPC Only)",
-          "Subnet Isolation": "Spring Boot Cluster Binding",
-          "Wire Transport": "TLS 1.3 (sslmode=verify-full)",
-          "Authentication": "SCRAM-SHA-256"
+          "Current Endpoint": "Supabase Pooler (:5432)",
+          "Credentials": "Env-Injected (DB_PASSWORD)",
+          "SQLi Defense": "Parameterized Spring Data JPA",
+          "VPC / verify-full": "Planned Production Hardening"
         },
-        boundary: "Spring Boot Domain Tier -> FW-2 Private Gate -> Isolated Data Vault",
-        inputs: "TLS-Encrypted HikariCP Parameterized SQL Queries from Spring Boot",
-        outputs: "Authorized Relational Ledger Transactions to Supabase PostgreSQL",
+        boundary: "Spring Boot JPA Pool -> Supabase Pooler Gate -> PostgreSQL Data Vault",
+        inputs: "HikariCP Parameterized SQL Queries from Spring Boot",
+        outputs: "ACID Ledger & Purchase Request Transactions in Supabase PostgreSQL",
         controls: [
-          { name: "VPC Subnet Port Lock", status: "operational", desc: "Drops all external connection attempts targeting PostgreSQL port 5432." },
-          { name: "TLS Verify-Full Enforcement", status: "operational", desc: "Refuses unencrypted or unverified certificate connections to the vault." },
-          { name: "Least-Privilege DB Pool", status: "operational", desc: "Application role cannot drop tables or bypass schema migration locks." }
+          { name: "Environment-Injected DB Credentials", status: "operational", desc: "Injects DB_PASSWORD via environment variables instead of hardcoding secrets in application.properties." },
+          { name: "Parameterized JPA Access", status: "operational", desc: "All database queries execute through Spring Data JPA repositories using prepared statements." },
+          { name: "Private VPC Port 5432 Isolation", status: "planned", desc: "Planned private VPC peering / subnet lock to eliminate public internet exposure of port 5432." },
+          { name: "Explicit TLS verify-full & SCRAM-SHA-256", status: "planned", desc: "Planned JDBC sslmode=verify-full certificate pinning and strict SCRAM-SHA-256 enforcement." }
         ]
       },
       ledger_db: {
         id: "ledger_db",
         code: "05",
         badgeLabel: "NODE 05",
-        zoneLabel: "ZONE 05 // ISOLATED DATA VAULT",
+        zoneLabel: "ZONE 05 // SUPABASE DATA VAULT",
         shortLabel: "POSTGRES VAULT",
-        cw1Short: "ACP-5 · ENC-5 · VULN-5",
-        displayName: "Data Vault: PostgreSQL Relational Vault & Encrypted Backup Safe",
-        tagline: "Isolated Relational Vault + AES-256-GCM Encrypted Backups",
-        plainSummary: "Stores financial transactions, family account bindings, and purchase requests in Supabase PostgreSQL with encrypted field attributes. Enforces data integrity via parameterized JPA queries, eliminating SQL injection. Protected by an automated 3-2-1 backup rotation that signs and encrypts database archives with SHA-256 and AES-256-GCM.",
+        cw1Short: "ACP-5 · JPA · FLYWAY V2-V8",
+        displayName: "Data Vault: Supabase PostgreSQL Relational Vault",
+        tagline: "Managed PostgreSQL + Flyway Migrations (V2-V8) & Parameterized JPA Queries",
+        plainSummary: "Stores users, family memberships, purchase requests (with SHA-256 idempotency hashes and RSA-2048 signatures added in Flyway V8), approval decisions, and parsed bank transactions in Supabase PostgreSQL. Protected against SQL injection via parameterized JPA queries. Column-level AES-256-GCM encryption and automated 3-2-1 encrypted backups are planned.",
         status: "operational",
         accentHex: "#FFD64A",
         color: 0xFFD64A,
@@ -957,13 +964,13 @@
         focusLookAt: [0, 0.8, -10.0],
         focusZoom: 1.55,
         cw1: {
-          acp: "ACP-5: Least-Privilege DB Credentials + Family Ownership Scoping",
-          fw: "FW-2: Internal Database Firewall (Port 5432 Restricted to Spring Boot VPC)",
-          enc: "ENC-5: AES-256-GCM Encrypted Columns + RSA-Signed Encrypted Backup Archives",
-          vuln: "VULN-5: SQL Injection (SQLi), Direct Database Port Exposure & Backup Theft",
-          algo: "AES-256-GCM Column Encryption + SHA-256 & RSA-2048 Signed Backup Manifests",
-          proto: "PostgreSQL Wire Protocol over TLS 1.3 (sslmode=verify-full)",
-          sys: "3-2-1 Automated Encrypted Disaster Recovery Backups (automated_encrypted_backup.py)"
+          acp: "ACP-5: Family Ownership Scoping + Service-Layer Role Enforcement",
+          fw: "FW-2: Managed Supabase Pooler (Private VPC Firewall Planned)",
+          enc: "ENC-5: Persisted SHA-256 Hashes & RSA-2048 Signatures (AES-GCM Columns & Backups Planned)",
+          vuln: "VULN-5: SQL Injection Mitigated via JPA PreparedStatements (Backup Encryption Planned)",
+          algo: "Spring Data JPA Parameterized Queries + Flyway Versioned Schema (V2-V8)",
+          proto: "PostgreSQL Wire Protocol over Supabase Pooler",
+          sys: "Supabase Managed PostgreSQL (3-2-1 AES-256-GCM Encrypted Backup Safe Planned)"
         },
         files: [
           "src/main/java/com/centinel/finai/purchase/PurchaseRequestRepository.java",
@@ -972,18 +979,18 @@
           "src/main/resources/db/migration/V8__add_security_fields_to_purchase_requests.sql"
         ],
         metrics: {
-          "Database Engine": "PostgreSQL 15+ (Supabase Vault)",
-          "Data Isolation": "Isolated Subnet (No Public IP)",
-          "Column Security": "AES-256-GCM Field Protection",
-          "Disaster Recovery": "3-2-1 Encrypted Backup Safe"
+          "Database Engine": "Supabase PostgreSQL",
+          "Schema Migrations": "Flyway SQL (V2 through V8)",
+          "SQLi Defense": "JPA PreparedStatements",
+          "Encrypted Backups": "Planned (3-2-1 AES-GCM)"
         },
-        boundary: "Spring Boot JPA Pool -> Internal Firewall FW-2 -> PostgreSQL Dedicated Vault",
-        inputs: "Parameterized SQL Queries, AES-256-GCM Ciphertext Blobs",
-        outputs: "ACID Ledger Records, Encrypted Snapshot Archives (.enc)",
+        boundary: "Spring Boot JPA Pool -> Supabase Pooler -> PostgreSQL Relational Vault",
+        inputs: "Parameterized SQL Queries, RSA-2048 Signatures, SHA-256 Idempotency Hashes",
+        outputs: "ACID Ledger Records, Family Permissions, Signed Purchase Audit History",
         controls: [
-          { name: "Internal Firewall FW-2 Isolation", status: "operational", desc: "Blocks all public internet traffic from reaching PostgreSQL port 5432." },
-          { name: "Parameterized JPA Queries", status: "operational", desc: "Eliminates SQL injection by separating query structure from user parameters." },
-          { name: "AES-256-GCM Encrypted Backups", status: "operational", desc: "Hashes ledger dump with SHA-256, encrypts with AES-GCM, and signs backup manifest." }
+          { name: "Parameterized JPA Queries", status: "operational", desc: "Eliminates SQL injection by separating query structure from user parameters across all repositories." },
+          { name: "Flyway Security Schema Migrations (V2-V8)", status: "operational", desc: "Tracks schema evolution cleanly, including V8 idempotency_hash and rsa_signature columns." },
+          { name: "AES-256-GCM Column & 3-2-1 Backup Encryption", status: "planned", desc: "Planned application-layer column encryption and automated SHA-256 + AES-256-GCM disaster recovery backups." }
         ]
       }
     };
@@ -1589,7 +1596,7 @@
       group.position.set(...data.position);
       group.userData = { stationId: data.id };
 
-      // Sub-unit A (Inner, facing Spring Core): Luhn PII Masking Sieve at local (+2.0, 0, 0) -> world (-7.2, 0, -0.8)
+      // Sub-unit A (Inner, facing Spring Core): PII Masking Sieve at local (+2.0, 0, 0) -> world (-7.2, 0, -0.8)
       group.add(makeBox(1.8, 0.22, 1.8, 0xFFFFFF, 2.0, 0.11, 0));
       group.add(makeBox(1.25, 1.05, 1.35, 0xFF8F7C, 2.0, 0.74, 0));
       group.add(makeFlatDecal("MASK", 1.05, 1.1, "#FFFFFF", "#151515", "#151515", 110, 2.0, 1.28, 0));
@@ -1800,7 +1807,7 @@
           speed: 0.26,
           phase: 0.5
         },
-        // Flow B: n8n Bank Webhook -> FW-1 -> Spring Core -> PII Sieve -> Gemini -> Core -> FW-2 -> DB Vault
+        // Flow B: n8n Bank Webhook -> FW-1 -> Spring Core -> PII Sieve -> Rule Categorizer -> FW-2 -> DB Vault
         {
           mode: 'webhook',
           color: 0xD9FF3F,
@@ -1810,8 +1817,6 @@
             new THREE.Vector3(4.8, 0.35, 4.4),
             new THREE.Vector3(0, 0.35, 4.4),
             new THREE.Vector3(0, 0.35, -0.8),
-            new THREE.Vector3(-7.2, 0.35, -0.8),
-            new THREE.Vector3(-10.8, 0.35, -0.8),
             new THREE.Vector3(-7.2, 0.35, -0.8),
             new THREE.Vector3(0, 0.35, -0.8),
             new THREE.Vector3(0, 0.35, -5.6),
@@ -2257,10 +2262,10 @@
         banner.innerText = "FLOW D: LOW DOM CONFIDENCE -> SNAPSHOT RELAY -> FW-1 (10/MIN) -> PII MASKING -> GEMINI 3.1 FLASH-LITE -> SCHEMA JSON";
         dot.style.background = '#FFD64A';
       } else if (mode === 'webhook') {
-        banner.innerText = "FLOW B: N8N BANK WEBHOOK (HMAC) -> FW-1 -> CORE DEDUP -> PII MASK -> GEMINI CATEGORIZER -> POSTGRES VAULT";
+        banner.innerText = "FLOW B: N8N WEBHOOK (X-INGESTION-API-KEY) -> FW-1 -> CORE (MSG-ID DEDUP + PII MASK) -> RULE CATEGORIZER -> POSTGRES VAULT";
         dot.style.background = '#D9FF3F';
       } else if (mode === 'attack') {
-        banner.innerText = "FLOW C: SQLi / XSS INTRUSION ATTEMPT -> DROPPED AT FW-1 EDGE FIREWALL (HTTP 403 FORBIDDEN)";
+        banner.innerText = "FLOW C [PLANNED]: FUTURE INTRUSION DETECTION FILTER (SQLi / XSS DROP AT FW-1 EDGE — NOT YET IMPLEMENTED)";
         dot.style.background = '#E5484D';
       } else {
         banner.innerText = "ALL FLOWS ACTIVE // CLICK ANY SECTOR OR START GUIDED TOUR";
@@ -2277,7 +2282,12 @@
 
       const statusPill = document.getElementById('drawer-status-pill');
       statusPill.innerText = data.status.replace('-', ' ').toUpperCase();
-      statusPill.style.background = data.status === 'operational' ? '#8EF0C0' : '#FFD64A';
+      statusPill.style.background =
+        data.status === 'operational'
+          ? '#8EF0C0'
+          : data.status === 'planned'
+            ? '#E9E6DD'
+            : '#FFD64A';
 
       const codeEl = document.getElementById('drawer-code');
       codeEl.innerText = data.badgeLabel;
@@ -2304,12 +2314,17 @@
       const controlsList = document.getElementById('card-controls-list');
       controlsList.innerHTML = '';
       data.controls.forEach(ctrl => {
-        const isOp = ctrl.status === 'operational';
+        const badgeBg =
+          ctrl.status === 'operational'
+            ? 'bg-[#8EF0C0]'
+            : ctrl.status === 'planned'
+              ? 'bg-[#E9E6DD]'
+              : 'bg-[#FFD64A]';
         controlsList.innerHTML += `
           <div class="p-2.5 bg-white border-2 border-[#151515] shadow-[3px_3px_0px_#151515]">
             <div class="flex items-center justify-between gap-2">
               <span class="font-display font-extrabold text-[#151515] text-[11.5px] uppercase">${ctrl.name}</span>
-              <span class="font-mono-code text-[9px] px-1.5 py-0.5 font-bold uppercase border border-[#151515] shrink-0 ${isOp ? 'bg-[#8EF0C0]' : 'bg-[#FFD64A]'}">${ctrl.status}</span>
+              <span class="font-mono-code text-[9px] px-1.5 py-0.5 font-bold uppercase border border-[#151515] shrink-0 ${badgeBg}">${ctrl.status}</span>
             </div>
             <p class="text-[11px] text-[#333] mt-1 leading-snug font-medium">${ctrl.desc}</p>
           </div>
