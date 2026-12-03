@@ -1032,7 +1032,7 @@
       const cartSource = isCartEmptyDetected
         ? "EMPTY_CART"
         : (cartTotalObj && cartTotalObj.source ? cartTotalObj.source : "UNREADABLE_CART_TOTAL");
-      return {
+      const baseCartResult = {
         domain: hostname,
         url: canonicalUrl,
         pageTitle: document.title || "Shopping Cart",
@@ -1048,6 +1048,8 @@
         storeCartUrl: discoverStoreCartUrl(),
         options: []
       };
+      const cachedCartAi = getFreshAiContextForCurrentUrl(canonicalUrl);
+      return cachedCartAi ? mergeAiExtractionIntoPageResult(baseCartResult, cachedCartAi) : baseCartResult;
     }
 
     const primaryH1 =
@@ -1375,7 +1377,7 @@
       }
     }
 
-    return {
+    const baseProductResult = {
       domain: hostname,
       url: canonicalUrl,
       pageTitle: effectiveTitle,
@@ -1387,14 +1389,301 @@
       activePrice: activePriceToBind,
       options: options
     };
+
+    const cachedAi = getFreshAiContextForCurrentUrl(canonicalUrl);
+    return cachedAi ? mergeAiExtractionIntoPageResult(baseProductResult, cachedAi) : baseProductResult;
   }
 
   window.__PARENTGUARD_EXTRACT_PRODUCTS__ = extractPageProducts;
+
+  // ============================================================================
+  // LAYER 3: COMPACT VISIBLE SNAPSHOT BUILDER & AI EXTRACTION MERGE HELPERS
+  // ============================================================================
+  const AI_CONTEXT_TTL_MS = 5 * 60 * 1000;
+  let lastAiContext = null;
+
+  function isExtensionContextValid() {
+    try {
+      return (
+        typeof chrome !== "undefined" &&
+        Boolean(chrome && chrome.runtime && chrome.runtime.id && chrome.storage && chrome.storage.local)
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getFreshAiContextForCurrentUrl(canonicalUrl) {
+    if (!lastAiContext || !lastAiContext.data) return null;
+    if (Date.now() - lastAiContext.fetchedAt > AI_CONTEXT_TTL_MS) {
+      lastAiContext = null;
+      return null;
+    }
+    const targetUrl = String(canonicalUrl || getCanonicalProductUrl(window.location.href)).toLowerCase();
+    if (String(lastAiContext.url || "").toLowerCase() !== targetUrl) {
+      return null;
+    }
+    return lastAiContext.data;
+  }
+
+  const SNAPSHOT_EXCLUDED_TAGS = new Set([
+    "SCRIPT",
+    "STYLE",
+    "NOSCRIPT",
+    "SVG",
+    "IFRAME",
+    "CANVAS",
+    "TEMPLATE",
+    "HEAD",
+    "META",
+    "LINK",
+    "NAV",
+    "FOOTER",
+    "HEADER",
+    "INPUT",
+    "TEXTAREA",
+    "SELECT",
+    "OPTION"
+  ]);
+
+  function isExcludedSnapshotElement(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+    const tag = (el.tagName || "").toUpperCase();
+    if (SNAPSHOT_EXCLUDED_TAGS.has(tag)) return true;
+
+    if (el.id === "parentguard-capture-toast" || el.id === "parentguard-barrier-root") {
+      return true;
+    }
+    if (el.classList && (el.classList.contains("parentguard-in-place-shield") || el.classList.contains("parentguard-capture-toast"))) {
+      return true;
+    }
+    if (typeof el.getAttribute === "function") {
+      if (el.getAttribute("aria-hidden") === "true" || el.hasAttribute("hidden")) {
+        return true;
+      }
+      if (String(el.getAttribute("contenteditable") || "").toLowerCase() === "true") {
+        return true;
+      }
+    }
+
+    try {
+      if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+        const style = window.getComputedStyle(el);
+        if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) {
+          return true;
+        }
+      }
+    } catch (_) {}
+
+    return false;
+  }
+
+  function hasExcludedSnapshotAncestor(node, stopRoot) {
+    let cur = node && node.nodeType === Node.ELEMENT_NODE ? node : (node ? node.parentElement : null);
+    while (cur && cur !== stopRoot) {
+      if (isExcludedSnapshotElement(cur)) return true;
+      cur = cur.parentElement;
+    }
+    if (stopRoot && isExcludedSnapshotElement(stopRoot)) return true;
+    return false;
+  }
+
+  function scrubClientSidePii(rawText) {
+    if (!rawText) return "";
+    return String(rawText)
+      .replace(/\b(?:\d[ -]*?){13,19}\b/g, "[REDACTED]")
+      .replace(/\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/gi, "[REDACTED]");
+  }
+
+  function collectSnapshotLinesFromContainer(rootEl, seenLines, outputLines, maxChars, state) {
+    if (!rootEl || state.length >= maxChars) return;
+    if (isExcludedSnapshotElement(rootEl)) return;
+
+    const showText = typeof NodeFilter !== "undefined" ? NodeFilter.SHOW_TEXT : 4;
+    if (typeof document.createTreeWalker !== "function") return;
+
+    const walker = document.createTreeWalker(rootEl, showText);
+    let current = walker.nextNode();
+    while (current && state.length < maxChars) {
+      const parentEl = current.parentElement;
+      if (parentEl && !hasExcludedSnapshotAncestor(parentEl, null)) {
+        const cleaned = String(current.nodeValue || "").replace(/\s+/g, " ").trim();
+        if (cleaned.length >= 1) {
+          const dedupeKey = cleaned.toLowerCase();
+          if (!seenLines.has(dedupeKey)) {
+            seenLines.add(dedupeKey);
+            outputLines.push(cleaned);
+            state.length += cleaned.length + 1;
+          }
+        }
+      }
+      current = walker.nextNode();
+    }
+  }
+
+  function buildCompactVisibleSnapshot(maxChars = 2500) {
+    const cap = Math.max(200, Math.min(2500, Number(maxChars) || 2500));
+    const seenLines = new Set();
+    const outputLines = [];
+    const state = { length: 0 };
+
+    // 1. Prioritize high-signal commerce summary / checkout / cart / price containers first
+    const prioritySelectors = [
+      "[class*='order-summary' i], [class*='cart-summary' i], [class*='checkout-summary' i], [id*='order-summary' i], [id*='cart-summary' i]",
+      "[class*='summary' i], [class*='grand-total' i], [class*='order-total' i], [class*='cart-total' i], [class*='total' i]",
+      "[class*='checkout' i], [class*='cart' i], [class*='basket' i], [class*='buybox' i], [class*='product-detail' i], [class*='product-info' i]",
+      "main, [role='main'], article"
+    ];
+
+    for (const sel of prioritySelectors) {
+      if (state.length >= cap) break;
+      try {
+        const nodes = document.querySelectorAll(sel);
+        for (const node of nodes) {
+          if (state.length >= cap) break;
+          collectSnapshotLinesFromContainer(node, seenLines, outputLines, cap, state);
+        }
+      } catch (_) {}
+    }
+
+    // 2. Fall back to document.body if still under cap
+    if (state.length < cap && document.body) {
+      collectSnapshotLinesFromContainer(document.body, seenLines, outputLines, cap, state);
+    }
+
+    const joined = scrubClientSidePii(outputLines.join("\n")).trim();
+    return joined.length > cap ? joined.slice(0, cap).trim() : joined;
+  }
+
+  function buildAiExtractionRequestPayload(extraction) {
+    const hostname = window.location.hostname || "";
+    const isCart = extraction && typeof extraction.isCartOrCheckout === "boolean"
+      ? extraction.isCartOrCheckout
+      : isDedicatedCartOrCheckoutPage();
+    const currencyHint =
+      (extraction && extraction.cartCurrency) ||
+      (extraction && Array.isArray(extraction.options) && extraction.options[0] && extraction.options[0].currency) ||
+      inferTldCurrency(hostname) ||
+      null;
+
+    return {
+      url: getCanonicalProductUrl(window.location.href),
+      hostname: hostname,
+      pageTitle: (document.title || "").trim().slice(0, 200),
+      pageModeHint: isCart ? "CART" : "PRODUCT",
+      currencyHint: currencyHint,
+      visibleSnapshot: buildCompactVisibleSnapshot(2500)
+    };
+  }
+
+  function mergeAiExtractionIntoPageResult(baseExtraction, aiData, forceMerge = false) {
+    if (!baseExtraction || !aiData) return baseExtraction;
+    if (baseExtraction.isCartEmptyDetected) return baseExtraction;
+    if (!forceMerge && baseExtraction.extractionConfidence !== "LOW") return baseExtraction;
+
+    const grandTotal = typeof aiData.grandTotal === "number" ? aiData.grandTotal : parseFloat(aiData.grandTotal);
+    if (isNaN(grandTotal) || grandTotal < 0.01) return baseExtraction;
+
+    const normalizedTotal = Number(grandTotal.toFixed(2));
+    const currency = String(
+      aiData.currency || baseExtraction.cartCurrency || inferTldCurrency(baseExtraction.domain) || "USD"
+    ).trim().toUpperCase();
+    const aiPageType = String(aiData.pageType || "").trim().toUpperCase();
+    const isCartResult = Boolean(baseExtraction.isCartOrCheckout || aiPageType === "CART" || aiPageType === "CHECKOUT");
+
+    const aiItems = Array.isArray(aiData.items)
+      ? aiData.items
+          .filter((it) => it && it.title && String(it.title).trim())
+          .map((it) => {
+            const unitPrice = typeof it.unitPrice === "number" ? it.unitPrice : parseFloat(it.unitPrice);
+            const qty = typeof it.quantity === "number" && it.quantity > 0 ? Math.round(it.quantity) : 1;
+            return {
+              title: cleanStoreTitle(String(it.title)),
+              amount: !isNaN(unitPrice) && unitPrice > 0 ? Number((unitPrice * qty).toFixed(2)) : null,
+              unitPrice: !isNaN(unitPrice) && unitPrice > 0 ? Number(unitPrice.toFixed(2)) : null,
+              quantity: qty,
+              currency: currency,
+              productUrl: null
+            };
+          })
+      : [];
+
+    if (isCartResult) {
+      const existingRows = Array.isArray(baseExtraction.cartItems) ? baseExtraction.cartItems : [];
+      let mergedCartItems = existingRows.length > 0 ? existingRows : aiItems;
+      if (mergedCartItems.length === 0 && aiData.productOrCartTitle) {
+        mergedCartItems = [
+          {
+            title: cleanStoreTitle(String(aiData.productOrCartTitle)),
+            amount: normalizedTotal,
+            quantity: typeof aiData.selectedItemCount === "number" && aiData.selectedItemCount > 0 ? aiData.selectedItemCount : 1,
+            currency: currency,
+            productUrl: null
+          }
+        ];
+      }
+      const itemCount =
+        typeof aiData.selectedItemCount === "number" && aiData.selectedItemCount > 0
+          ? aiData.selectedItemCount
+          : mergedCartItems.length;
+
+      return {
+        ...baseExtraction,
+        isCartOrCheckout: true,
+        pageTitle: aiData.productOrCartTitle ? cleanStoreTitle(String(aiData.productOrCartTitle)) : baseExtraction.pageTitle,
+        cartTotal: normalizedTotal,
+        cartCurrency: currency,
+        cartItems: mergedCartItems,
+        selectedItemCount: itemCount,
+        extractionConfidence: "HIGH",
+        extractionSource: "GEMINI_AI",
+        aiVerified: true,
+        aiCached: Boolean(aiData.cached),
+        aiConfidence: typeof aiData.confidence === "number" ? aiData.confidence : null
+      };
+    }
+
+    const resolvedTitle = cleanStoreTitle(
+      aiData.productOrCartTitle ||
+      (aiItems[0] && aiItems[0].title) ||
+      baseExtraction.pageTitle ||
+      document.title ||
+      "Store Item"
+    );
+
+    const aiOption = {
+      id: "opt_ai_1",
+      kind: "PRODUCT",
+      title: resolvedTitle,
+      amount: normalizedTotal,
+      currency: currency,
+      discountPct: null,
+      originalPrice: null,
+      productUrl: baseExtraction.url || getCanonicalProductUrl(window.location.href),
+      category: baseExtraction.defaultCategory || inferMerchantCategory(baseExtraction.domain)
+    };
+
+    return {
+      ...baseExtraction,
+      isCartOrCheckout: false,
+      pageTitle: resolvedTitle,
+      activePrice: normalizedTotal,
+      options: [aiOption],
+      extractionConfidence: "HIGH",
+      extractionSource: "GEMINI_AI",
+      aiVerified: true,
+      aiCached: Boolean(aiData.cached),
+      aiConfidence: typeof aiData.confidence === "number" ? aiData.confidence : null
+    };
+  }
 
   // Silent Add-to-Cart Capture Engine & Cart Ledger
   const CART_LEDGER_STORAGE_KEY_PREFIX = "parentguard_cart_ledger";
 
   async function getCartLedgerStorageKey() {
+    if (!isExtensionContextValid()) {
+      return `${CART_LEDGER_STORAGE_KEY_PREFIX}_guest`;
+    }
     try {
       const stored = await chrome.storage.local.get(["childEmail", "parentguard_session"]);
       const email =
@@ -1452,6 +1741,7 @@
 
   async function recordCartLedgerItem(item) {
     if (!item || !item.domain) return;
+    if (!isExtensionContextValid()) return;
     try {
       const storageKey = await getCartLedgerStorageKey();
       const res = await chrome.storage.local.get([storageKey]);
@@ -2032,7 +2322,11 @@
     matchesCheckoutGateSignals,
     isCartPaymentGateButton,
     isRecentActiveApproval,
-    getCartLedgerStorageKey
+    getCartLedgerStorageKey,
+    isExtensionContextValid,
+    buildCompactVisibleSnapshot,
+    buildAiExtractionRequestPayload,
+    mergeAiExtractionIntoPageResult
   };
 
   if (window.__PARENTGUARD_CONTENT_INITIALIZED__) {
@@ -2172,14 +2466,28 @@
       } else {
         // On /cart page, verify cart total AND live cart items match an active approval
         const cartTotalObj = extractCartTotal();
-        const liveCartItems = extractLiveCartItems();
+        const cachedAi = getFreshAiContextForCurrentUrl(getCanonicalProductUrl(window.location.href));
+        const liveAmt =
+          cartTotalObj && cartTotalObj.amount > 0
+            ? cartTotalObj.amount
+            : (cachedAi && typeof cachedAi.grandTotal === "number" && cachedAi.grandTotal > 0 ? cachedAi.grandTotal : 0);
+        let liveCartItems = extractLiveCartItems();
+        if (liveCartItems.length === 0 && cachedAi && Array.isArray(cachedAi.items) && cachedAi.items.length > 0) {
+          liveCartItems = cachedAi.items
+            .filter((it) => it && it.title)
+            .map((it) => ({
+              title: cleanStoreTitle(String(it.title)),
+              amount: typeof it.unitPrice === "number" ? Number((it.unitPrice * (it.quantity || 1)).toFixed(2)) : null,
+              currency: String(cachedAi.currency || lastLockCurrencyCode || "USD").toUpperCase(),
+              productUrl: null
+            }));
+        }
         const latestApproval = verifiedDomainApprovals[0];
         const approvedCeiling = latestApproval ? Number(latestApproval.amount) || 0 : 0;
         const itemsMatch = doesLiveCartMatchApproval(liveCartItems, latestApproval);
-        if (cartTotalObj && cartTotalObj.amount > 0 && cartTotalObj.amount <= approvedCeiling + 0.02 && itemsMatch) {
+        if (liveAmt > 0 && liveAmt <= approvedCeiling + 0.02 && itemsMatch) {
           return; // Positively verified within active approved ceiling and items!
         }
-        const liveAmt = cartTotalObj ? cartTotalObj.amount : 0;
         let lockMsg = "[ LOCKED — OPEN PARENTGUARD EXTENSION TO REQUEST CART ]";
         if (!itemsMatch && latestApproval) {
           lockMsg = "[ UNAPPROVED ITEM IN CART — REQUEST APPROVAL ]";
@@ -2264,7 +2572,7 @@
    * - Enforces the fail-closed Smart Cart Safety Limit on /cart and /checkout pages.
    */
   async function verifyAndUnlockApprovedButtons() {
-    if (!window.ParentGuardCrypto) return;
+    if (!window.ParentGuardCrypto || !isExtensionContextValid()) return;
 
     try {
       const res = await chrome.runtime.sendMessage({ type: "FETCH_MY_REQUESTS" });
@@ -2294,8 +2602,25 @@
       // --- CASE 1: On /cart or /checkout page -> Fail-Closed Smart Cart Safety Limit + Item Integrity ---
       if (isDedicatedCartOrCheckoutPage()) {
         const cartTotalObj = extractCartTotal();
-        const liveCartTotal = cartTotalObj ? cartTotalObj.amount : 0;
-        const liveCartItems = extractLiveCartItems();
+        const cachedAi = getFreshAiContextForCurrentUrl(getCanonicalProductUrl(window.location.href));
+        let liveCartTotal = cartTotalObj ? cartTotalObj.amount : 0;
+        if ((!liveCartTotal || liveCartTotal <= 0) && cachedAi && typeof cachedAi.grandTotal === "number" && cachedAi.grandTotal > 0) {
+          liveCartTotal = Number(cachedAi.grandTotal.toFixed(2));
+          if (cachedAi.currency) {
+            lastLockCurrencyCode = String(cachedAi.currency).toUpperCase();
+          }
+        }
+        let liveCartItems = extractLiveCartItems();
+        if (liveCartItems.length === 0 && cachedAi && Array.isArray(cachedAi.items) && cachedAi.items.length > 0) {
+          liveCartItems = cachedAi.items
+            .filter((it) => it && it.title)
+            .map((it) => ({
+              title: cleanStoreTitle(String(it.title)),
+              amount: typeof it.unitPrice === "number" ? Number((it.unitPrice * (it.quantity || 1)).toFixed(2)) : null,
+              currency: String(cachedAi.currency || lastLockCurrencyCode || "USD").toUpperCase(),
+              productUrl: null
+            }));
+        }
         const latestActiveApproval = cryptoVerified[0] || null;
         const approvedCeiling = latestActiveApproval ? Number(latestActiveApproval.amount) || 0 : 0;
         const itemsMatch = doesLiveCartMatchApproval(liveCartItems, latestActiveApproval);
@@ -2381,6 +2706,64 @@
     }
   }
 
+  let lastAiAttemptKey = null;
+  let aiFallbackInFlight = false;
+
+  function applyAiExtractionToPageLocks(aiData) {
+    if (!aiData || typeof aiData.grandTotal !== "number" || isNaN(aiData.grandTotal) || aiData.grandTotal < 0.01) {
+      return;
+    }
+    const canonicalUrl = getCanonicalProductUrl(window.location.href);
+    lastAiContext = {
+      url: canonicalUrl,
+      data: aiData,
+      fetchedAt: Date.now()
+    };
+    if (aiData.currency) {
+      lastLockCurrencyCode = String(aiData.currency).toUpperCase();
+    }
+    if (isDedicatedCartOrCheckoutPage()) {
+      const resolvedTotal = Number(aiData.grandTotal.toFixed(2));
+      lockCartPaymentGateButtonsSynchronously(resolvedTotal);
+      interceptedButtons.forEach((btn) => {
+        if (btn.getAttribute("data-parentguard-unlocked") !== "true") {
+          btn.setAttribute("data-parentguard-amount", resolvedTotal.toFixed(2));
+          relockButton(btn, formatProductLockLabel(resolvedTotal.toFixed(2), lastLockCurrencyCode));
+        }
+      });
+      verifyAndUnlockApprovedButtons();
+    }
+  }
+
+  async function requestAiCommerceFallbackIfNeeded(extraction) {
+    if (!isExtensionContextValid()) return;
+    if (!extraction || extraction.isCartEmptyDetected) return;
+    if (extraction.extractionConfidence !== "LOW") return;
+    if (aiFallbackInFlight) return;
+
+    const payload = buildAiExtractionRequestPayload(extraction);
+    if (!payload.visibleSnapshot || payload.visibleSnapshot.length < 10) return;
+
+    const attemptKey = `${payload.url}|${payload.visibleSnapshot.length}|${payload.visibleSnapshot.slice(0, 120)}`;
+    if (attemptKey === lastAiAttemptKey) return;
+    lastAiAttemptKey = attemptKey;
+    aiFallbackInFlight = true;
+
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "EXTRACT_COMMERCE_AI",
+        payload
+      });
+      if (res && res.success && res.data && typeof res.data.grandTotal === "number" && res.data.grandTotal >= 0.01) {
+        applyAiExtractionToPageLocks(res.data);
+      }
+    } catch (_) {
+      // Graceful silent fallback: fail-closed checkout lock remains active
+    } finally {
+      aiFallbackInFlight = false;
+    }
+  }
+
   function scanPage() {
     const extraction = extractPageProducts();
     if (extraction && Array.isArray(extraction.options) && extraction.options[0] && extraction.options[0].currency) {
@@ -2393,6 +2776,9 @@
       const liveTotal = extraction && typeof extraction.cartTotal === "number" ? extraction.cartTotal : 0;
       lockCartPaymentGateButtonsSynchronously(liveTotal);
       verifyAndUnlockApprovedButtons();
+      if (extraction && extraction.extractionConfidence === "LOW" && !extraction.isCartEmptyDetected) {
+        requestAiCommerceFallbackIfNeeded(extraction);
+      }
       return;
     }
 
@@ -2497,6 +2883,27 @@
       try {
         const extractionResult = extractPageProducts();
         sendResponse({ success: true, data: extractionResult });
+      } catch (err) {
+        sendResponse({ success: false, error: err.message });
+      }
+      return false;
+    }
+
+    if (message.type === "EXTRACT_VISIBLE_SNAPSHOT") {
+      try {
+        const currentExtraction = extractPageProducts();
+        const payload = buildAiExtractionRequestPayload(currentExtraction);
+        sendResponse({ success: true, data: payload });
+      } catch (err) {
+        sendResponse({ success: false, error: err.message });
+      }
+      return false;
+    }
+
+    if (message.type === "APPLY_AI_EXTRACTION") {
+      try {
+        applyAiExtractionToPageLocks(message.data);
+        sendResponse({ success: true });
       } catch (err) {
         sendResponse({ success: false, error: err.message });
       }

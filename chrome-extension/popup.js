@@ -140,6 +140,7 @@ const trackerAutoSyncTag = document.getElementById("trackerAutoSyncTag");
 const showFormAgainBtn = document.getElementById("showFormAgainBtn");
 
 const detectedModeLabel = document.getElementById("detectedModeLabel");
+const aiExtractionStatusBadge = document.getElementById("aiExtractionStatusBadge");
 const detectedDomainDisplay = document.getElementById("detectedDomainDisplay");
 const detectedUrlDisplay = document.getElementById("detectedUrlDisplay");
 const optionsCountBadge = document.getElementById("optionsCountBadge");
@@ -258,7 +259,7 @@ function inferCategoryFromHostname(hostname) {
   return "SHOPPING";
 }
 
-const EXTENSION_BUILD_ID = "pg-universal-v3.2";
+const EXTENSION_BUILD_ID = "pg-universal-v3.3";
 
 function getRootStoreDomain(hostnameOrUrl) {
   let host = String(hostnameOrUrl || "").toLowerCase().trim();
@@ -641,11 +642,195 @@ function updateCurrencySymbol(currencyCode) {
   }
 }
 
+function setAiExtractionBadge(state, label) {
+  if (!aiExtractionStatusBadge) return;
+  aiExtractionStatusBadge.classList.remove("hidden", "loading", "verified", "fallback");
+  if (!state || state === "hidden") {
+    aiExtractionStatusBadge.classList.add("hidden");
+    return;
+  }
+  aiExtractionStatusBadge.classList.add(state);
+  aiExtractionStatusBadge.textContent = label || "";
+}
+
+async function requestSnapshotFromTab(tabId) {
+  if (!tabId) return null;
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, { type: "EXTRACT_VISIBLE_SNAPSHOT" });
+    if (res && res.success && res.data && res.data.visibleSnapshot) {
+      return res.data;
+    }
+  } catch (_) {}
+
+  try {
+    if (chrome.scripting) {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          if (
+            window.__PARENTGUARD_PRODUCT_UTILS__ &&
+            typeof window.__PARENTGUARD_PRODUCT_UTILS__.buildAiExtractionRequestPayload === "function"
+          ) {
+            const current =
+              typeof window.__PARENTGUARD_EXTRACT_PRODUCTS__ === "function"
+                ? window.__PARENTGUARD_EXTRACT_PRODUCTS__()
+                : null;
+            return window.__PARENTGUARD_PRODUCT_UTILS__.buildAiExtractionRequestPayload(current);
+          }
+          return null;
+        }
+      });
+      if (results && results[0] && results[0].result && results[0].result.visibleSnapshot) {
+        return results[0].result;
+      }
+    }
+  } catch (_) {}
+
+  return null;
+}
+
+function mergeAiDataIntoPopupExtraction(baseExtraction, aiData, fallbackUrl, fallbackDomain) {
+  if (!aiData || typeof aiData.grandTotal !== "number" || isNaN(aiData.grandTotal) || aiData.grandTotal < 0.01) {
+    return baseExtraction;
+  }
+  const base = baseExtraction || {
+    domain: fallbackDomain,
+    url: fallbackUrl,
+    pageTitle: currentTabInfo.title || "",
+    defaultCategory: inferCategoryFromHostname(fallbackDomain),
+    isCartOrCheckout: currentTabInfo.isCartOrCheckout,
+    cartItems: [],
+    options: []
+  };
+
+  const currency = String(aiData.currency || base.cartCurrency || inferTldCurrency(base.domain) || "USD").toUpperCase();
+  const total = Number(aiData.grandTotal.toFixed(2));
+  const aiPageType = String(aiData.pageType || "").toUpperCase();
+  const isCart = Boolean(base.isCartOrCheckout || aiPageType === "CART" || aiPageType === "CHECKOUT");
+
+  const aiItems = Array.isArray(aiData.items)
+    ? aiData.items
+        .filter((it) => it && it.title && String(it.title).trim())
+        .map((it) => {
+          const unitPrice = typeof it.unitPrice === "number" ? it.unitPrice : parseFloat(it.unitPrice);
+          const qty = typeof it.quantity === "number" && it.quantity > 0 ? Math.round(it.quantity) : 1;
+          return {
+            title: String(it.title).trim(),
+            amount: !isNaN(unitPrice) && unitPrice > 0 ? Number((unitPrice * qty).toFixed(2)) : null,
+            currency: currency,
+            productUrl: null
+          };
+        })
+    : [];
+
+  if (isCart) {
+    const existingRows = Array.isArray(base.cartItems) ? base.cartItems : [];
+    let mergedRows = existingRows.length > 0 ? existingRows : aiItems;
+    if (mergedRows.length === 0 && aiData.productOrCartTitle) {
+      mergedRows = [
+        {
+          title: String(aiData.productOrCartTitle).trim(),
+          amount: total,
+          currency: currency,
+          productUrl: null
+        }
+      ];
+    }
+    return {
+      ...base,
+      isCartOrCheckout: true,
+      pageTitle: aiData.productOrCartTitle || base.pageTitle || "Shopping Cart",
+      cartTotal: total,
+      cartCurrency: currency,
+      cartItems: mergedRows,
+      selectedItemCount: aiData.selectedItemCount || mergedRows.length,
+      extractionConfidence: "HIGH",
+      extractionSource: "GEMINI_AI",
+      aiVerified: true,
+      aiCached: Boolean(aiData.cached)
+    };
+  }
+
+  const title =
+    (aiData.productOrCartTitle && String(aiData.productOrCartTitle).trim()) ||
+    (aiItems[0] && aiItems[0].title) ||
+    base.pageTitle ||
+    currentTabInfo.title ||
+    "Store Item";
+
+  return {
+    ...base,
+    isCartOrCheckout: false,
+    pageTitle: title,
+    activePrice: total,
+    options: [
+      {
+        id: "opt_ai_1",
+        kind: "PRODUCT",
+        title: title,
+        amount: total,
+        currency: currency,
+        discountPct: null,
+        originalPrice: null,
+        productUrl: base.url || fallbackUrl,
+        category: base.defaultCategory || inferCategoryFromHostname(fallbackDomain),
+        aiVerified: true
+      }
+    ],
+    extractionConfidence: "HIGH",
+    extractionSource: "GEMINI_AI",
+    aiVerified: true,
+    aiCached: Boolean(aiData.cached)
+  };
+}
+
+async function runLayer3AiFallbackForPopup(tabId, forceRefresh) {
+  if (!childSession || !childSession.token) return null;
+
+  setAiExtractionBadge("loading", "AI VERIFYING...");
+  try {
+    const snapshotPayload = await requestSnapshotFromTab(tabId);
+    if (!snapshotPayload || !snapshotPayload.visibleSnapshot || snapshotPayload.visibleSnapshot.length < 10) {
+      setAiExtractionBadge("hidden");
+      return null;
+    }
+
+    const res = await chrome.runtime.sendMessage({
+      type: "EXTRACT_COMMERCE_AI",
+      payload: snapshotPayload,
+      forceRefresh: Boolean(forceRefresh)
+    });
+
+    if (res && res.success && res.data && typeof res.data.grandTotal === "number" && res.data.grandTotal >= 0.01) {
+      chrome.tabs.sendMessage(tabId, { type: "APPLY_AI_EXTRACTION", data: res.data }).catch(() => {});
+      setAiExtractionBadge("verified", res.data.cached ? "AI VERIFIED \u00B7 CACHED" : "AI VERIFIED");
+      return res.data;
+    }
+
+    if (res && res.errorCode === "RATE_LIMITED") {
+      setAiExtractionBadge("fallback", "AI BUSY \u00B7 MANUAL");
+    } else if (res && res.errorCode === "AI_UNAVAILABLE") {
+      setAiExtractionBadge("fallback", "AI OFFLINE \u00B7 MANUAL");
+    } else if (res && res.errorCode === "TIMEOUT") {
+      setAiExtractionBadge("fallback", "AI TIMEOUT \u00B7 MANUAL");
+    } else if (res && (res.errorCode === "UNAUTHORIZED" || res.errorCode === "NOT_AUTHENTICATED")) {
+      setAiExtractionBadge("hidden");
+    } else {
+      setAiExtractionBadge("fallback", "MANUAL ENTRY");
+    }
+    return null;
+  } catch (_) {
+    setAiExtractionBadge("fallback", "AI OFFLINE \u00B7 MANUAL");
+    return null;
+  }
+}
+
 /**
  * Inspect active browser tab and extract product editions, live prices, and canonical URL
  */
 async function detectActiveTab(forceRescan = false) {
   try {
+    setAiExtractionBadge("hidden");
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tabs || tabs.length === 0) return;
 
@@ -708,7 +893,19 @@ async function detectActiveTab(forceRescan = false) {
       updateCurrencySymbol(tldCur);
     }
 
-    const extraction = await scrapeProductsFromTab(activeTab.id);
+    let extraction = await scrapeProductsFromTab(activeTab.id);
+
+    if (extraction && extraction.aiVerified) {
+      setAiExtractionBadge("verified", extraction.aiCached ? "AI VERIFIED \u00B7 CACHED" : "AI VERIFIED");
+    } else if (
+      childSession.token &&
+      (!extraction || (extraction.extractionConfidence === "LOW" && !extraction.isCartEmptyDetected))
+    ) {
+      const aiData = await runLayer3AiFallbackForPopup(activeTab.id, forceRescan);
+      if (aiData) {
+        extraction = mergeAiDataIntoPopupExtraction(extraction, aiData, canonicalUrl, parsedUrl.hostname);
+      }
+    }
 
     if (extraction && typeof extraction.isCartOrCheckout === "boolean") {
       currentTabInfo.isCartOrCheckout = extraction.isCartOrCheckout;
@@ -861,13 +1058,14 @@ function applySelectedOption(selectedValue) {
   currentTabInfo.selectedDiscountPct = opt.discountPct || null;
   currentTabInfo.selectedOriginalPrice = opt.originalPrice || null;
 
-  priceVerifiedTag.textContent = "STORE PRICE";
+  const isAiOption = Boolean(opt.aiVerified || currentTabInfo.extractionSource === "GEMINI_AI");
+  priceVerifiedTag.textContent = isAiOption ? "AI VERIFIED" : "STORE PRICE";
 
   itemNameInput.value = opt.title;
   itemNameInput.readOnly = true;
   itemNameInput.classList.add("neo-input-locked");
   if (titleLockStatus) {
-    titleLockStatus.textContent = "[ VERIFIED ]";
+    titleLockStatus.textContent = isAiOption ? "[ AI VERIFIED ]" : "[ VERIFIED ]";
     titleLockStatus.className = "locked-badge";
   }
 
@@ -875,7 +1073,7 @@ function applySelectedOption(selectedValue) {
   amountInput.readOnly = true;
   amountInput.classList.add("neo-input-locked");
   if (amountLockStatus) {
-    amountLockStatus.textContent = "[ STORE PRICE ]";
+    amountLockStatus.textContent = isAiOption ? "[ AI VERIFIED ]" : "[ STORE PRICE ]";
     amountLockStatus.className = "locked-badge";
   }
 
