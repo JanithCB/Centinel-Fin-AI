@@ -8,13 +8,180 @@
  * - Relays API requests to Spring Boot backend (http://localhost:8080) to avoid HTTPS->HTTP mixed-content blocks on external stores
  */
 
-const EXTENSION_BUILD_ID = "pg-universal-v3.2";
+const EXTENSION_BUILD_ID = "pg-universal-v3.3";
 
 const DEFAULT_CONFIG = {
   apiBaseUrl: "http://localhost:8080",
   version: "1.0.0",
   buildId: EXTENSION_BUILD_ID
 };
+
+const AI_EXTRACTION_CACHE_TTL_MS = 5 * 60 * 1000;
+const AI_EXTRACTION_CACHE_MAX_ENTRIES = 50;
+const AI_EXTRACTION_TIMEOUT_MS = 8000;
+
+const aiExtractionCache = new Map();
+const inFlightAiRequests = new Map();
+
+async function computeAiRequestKey(payload) {
+  const material = [
+    String(payload.hostname || "").trim().toLowerCase(),
+    String(payload.pageModeHint || "").trim().toUpperCase(),
+    String(payload.currencyHint || "").trim().toUpperCase(),
+    String(payload.pageTitle || "").trim(),
+    String(payload.visibleSnapshot || "").trim()
+  ].join("|");
+
+  try {
+    if (typeof crypto !== "undefined" && crypto.subtle && typeof TextEncoder !== "undefined") {
+      const encoded = new TextEncoder().encode(material);
+      const hashBuffer = await crypto.subtle.digest("SHA-256", encoded);
+      return Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+  } catch (_) {}
+
+  // Lightweight deterministic fallback hash
+  let hash = 2166136261;
+  for (let i = 0; i < material.length; i++) {
+    hash ^= material.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fnv1a_${(hash >>> 0).toString(16)}_${material.length}`;
+}
+
+function getCachedAiExtraction(cacheKey) {
+  const entry = aiExtractionCache.get(cacheKey);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    aiExtractionCache.delete(cacheKey);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCachedAiExtraction(cacheKey, data) {
+  if (aiExtractionCache.size >= AI_EXTRACTION_CACHE_MAX_ENTRIES) {
+    const oldestKey = aiExtractionCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      aiExtractionCache.delete(oldestKey);
+    }
+  }
+  aiExtractionCache.set(cacheKey, {
+    data,
+    expiresAt: Date.now() + AI_EXTRACTION_CACHE_TTL_MS
+  });
+}
+
+async function relayCommerceAiExtraction(payload, forceRefresh = false) {
+  if (
+    !payload ||
+    !payload.url ||
+    !payload.hostname ||
+    !payload.visibleSnapshot ||
+    !String(payload.visibleSnapshot).trim()
+  ) {
+    return {
+      success: false,
+      status: 400,
+      errorCode: "INVALID_PAYLOAD",
+      error: "Missing required snapshot fields."
+    };
+  }
+
+  const stored = await chrome.storage.local.get(["childToken", "apiBaseUrl"]);
+  if (!stored || !stored.childToken) {
+    return {
+      success: false,
+      status: 401,
+      errorCode: "NOT_AUTHENTICATED",
+      error: "Please sign in to ParentGuard for AI verification."
+    };
+  }
+
+  const baseUrl = String(stored.apiBaseUrl || DEFAULT_CONFIG.apiBaseUrl).replace(/\/+$/, "");
+  const cleanPayload = {
+    url: String(payload.url).trim(),
+    hostname: String(payload.hostname).trim(),
+    pageTitle: payload.pageTitle ? String(payload.pageTitle).trim().slice(0, 200) : "",
+    pageModeHint: payload.pageModeHint ? String(payload.pageModeHint).trim().toUpperCase() : "UNKNOWN",
+    currencyHint: payload.currencyHint ? String(payload.currencyHint).trim().toUpperCase() : null,
+    visibleSnapshot: String(payload.visibleSnapshot).trim().slice(0, 2500)
+  };
+
+  const cacheKey = await computeAiRequestKey(cleanPayload);
+
+  if (!forceRefresh) {
+    const cached = getCachedAiExtraction(cacheKey);
+    if (cached) {
+      return { success: true, data: { ...cached, cached: true } };
+    }
+  }
+
+  if (inFlightAiRequests.has(cacheKey)) {
+    return inFlightAiRequests.get(cacheKey);
+  }
+
+  const requestPromise = (async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), AI_EXTRACTION_TIMEOUT_MS);
+
+    try {
+      const res = await fetch(`${baseUrl}/api/v1/ai/extract-commerce-context`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${stored.childToken}`
+        },
+        body: JSON.stringify(cleanPayload),
+        signal: controller.signal
+      });
+
+      if (!res.ok) {
+        let message = `HTTP ${res.status}`;
+        try {
+          const errBody = await res.json();
+          if (errBody && errBody.message) message = errBody.message;
+        } catch (_) {}
+
+        let errorCode = "SERVER_ERROR";
+        if (res.status === 401) errorCode = "UNAUTHORIZED";
+        else if (res.status === 429) errorCode = "RATE_LIMITED";
+        else if (res.status === 503) errorCode = "AI_UNAVAILABLE";
+        else if (res.status === 400) errorCode = "BAD_REQUEST";
+
+        return { success: false, status: res.status, errorCode, error: message };
+      }
+
+      const data = await res.json();
+      if (!data || typeof data.grandTotal !== "number" || isNaN(data.grandTotal) || data.grandTotal < 0.01) {
+        return {
+          success: false,
+          status: 502,
+          errorCode: "INVALID_AI_RESPONSE",
+          error: "AI extraction returned an invalid total."
+        };
+      }
+
+      setCachedAiExtraction(cacheKey, data);
+      return { success: true, data };
+    } catch (err) {
+      const isAbort = err && err.name === "AbortError";
+      return {
+        success: false,
+        errorCode: isAbort ? "TIMEOUT" : "NETWORK_ERROR",
+        error: isAbort ? "AI verification timed out." : (err && err.message ? err.message : "Network error")
+      };
+    } finally {
+      clearTimeout(timeoutId);
+      inFlightAiRequests.delete(cacheKey);
+    }
+  })();
+
+  inFlightAiRequests.set(cacheKey, requestPromise);
+  return requestPromise;
+}
 
 // Helper: Ensure content script and CSS are injected into a tab
 async function ensureContentScriptInTab(tabId, url) {
@@ -163,6 +330,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: true, data: requests });
       } catch (err) {
         sendResponse({ success: false, error: err.message });
+      }
+    })();
+    return true;
+  }
+
+  // Relay: Layer 3 Gemini Structured Commerce Extraction (when Layer 2 returns LOW confidence)
+  if (message.type === "EXTRACT_COMMERCE_AI") {
+    (async () => {
+      try {
+        const result = await relayCommerceAiExtraction(message.payload, Boolean(message.forceRefresh));
+        sendResponse(result);
+      } catch (err) {
+        sendResponse({
+          success: false,
+          errorCode: "RELAY_ERROR",
+          error: err && err.message ? err.message : "Unexpected relay error"
+        });
       }
     })();
     return true;

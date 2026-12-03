@@ -247,7 +247,41 @@ body::-webkit-scrollbar-thumb {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
   margin-bottom: 6px;
+}
+
+.card-header-left-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ai-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid var(--ink);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.ai-status-pill.loading {
+  background-color: #FEF08A;
+  color: var(--ink);
+}
+
+.ai-status-pill.verified {
+  background-color: var(--lime);
+  color: var(--ink);
+}
+
+.ai-status-pill.fallback {
+  background-color: #E2E8F0;
+  color: #334155;
 }
 
 .tag-label {
