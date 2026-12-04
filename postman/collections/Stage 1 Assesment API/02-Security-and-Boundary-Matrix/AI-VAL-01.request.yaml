@@ -1,0 +1,44 @@
+$kind: http-request
+name: "AI-VAL-01: Reject oversized 3,050-char AI snapshot & blank hostname"
+url: "{{baseUrl}}/api/v1/ai/extract-commerce-context"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |
+    {
+      "url": "https://www.amazon.com/dp/B09TEST123",
+      "hostname": "",
+      "pageTitle": "Oversized AI Payload Test",
+      "pageModeHint": "PRODUCT",
+      "currencyHint": "USD",
+      "visibleSnapshot": "{{oversizedSnapshot}}"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{childJwt}}"
+scripts:
+  - type: beforeRequest
+    code: |
+      // Dynamically generate a 3,050-character string to exceed @Size(max = 3000)
+      pm.variables.set("oversizedSnapshot", "X".repeat(3050));
+    language: text/javascript
+  - type: afterResponse
+    code: |
+      pm.test("AI-VAL-01: Oversized AI snapshot & blank hostname rejected with 400 Bad Request", function () {
+          pm.response.to.have.status(400);
+      });
+
+      const json = pm.response.json();
+
+      pm.test("AI-VAL-01: ApiErrorResponse contains status 400, correlationId, and validationErrors for visibleSnapshot & hostname", function () {
+          pm.expect(json.status).to.eql(400);
+          pm.expect(json.correlationId).to.be.a("string").and.not.be.empty;
+          pm.expect(json.validationErrors).to.be.an("object");
+          pm.expect(json.validationErrors).to.have.property("visibleSnapshot");
+          pm.expect(json.validationErrors).to.have.property("hostname");
+      });
+    language: text/javascript
+order: 8000

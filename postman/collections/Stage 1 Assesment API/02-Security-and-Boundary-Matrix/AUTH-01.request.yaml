@@ -1,0 +1,12 @@
+$kind: http-request
+name: "AUTH-01: Reject anonymous access to /users/me"
+url: "{{baseUrl}}/api/v1/users/me"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("AUTH-01: Anonymous request is rejected with 401 Unauthorized", function () {
+          pm.response.to.have.status(401);
+      });
+    language: text/javascript
+order: 1000

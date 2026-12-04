@@ -1,0 +1,29 @@
+$kind: http-request
+name: "RBAC-01: Parent cannot submit a Child purchase request"
+url: "{{baseUrl}}/api/v1/purchase-requests"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |
+    {
+      "siteDomain": "amazon.com",
+      "itemName": "Parent Impersonation Test Item",
+      "amount": 25.00,
+      "currency": "USD",
+      "category": "SHOPPING",
+      "note": "RBAC-01 negative test"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{parentJwt}}"
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("RBAC-01: Parent is blocked from submitting purchase requests with 403 Forbidden", function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 4000
