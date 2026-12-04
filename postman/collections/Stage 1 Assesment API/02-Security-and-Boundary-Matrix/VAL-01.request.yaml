@@ -1,0 +1,38 @@
+$kind: http-request
+name: "VAL-01: Reject invalid purchase request fields (amount, currency, siteDomain)"
+url: "{{baseUrl}}/api/v1/purchase-requests"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |
+    {
+      "siteDomain": "",
+      "itemName": "Validation Test Item",
+      "amount": 0.00,
+      "currency": "US",
+      "category": "SHOPPING"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{childJwt}}"
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("VAL-01: Invalid purchase payload is rejected with 400 Bad Request", function () {
+          pm.response.to.have.status(400);
+      });
+
+      const json = pm.response.json();
+
+      pm.test("VAL-01: ApiErrorResponse validationErrors flags amount, currency, and siteDomain", function () {
+          pm.expect(json.status).to.eql(400);
+          pm.expect(json.validationErrors).to.be.an("object");
+          pm.expect(json.validationErrors).to.have.property("amount");
+          pm.expect(json.validationErrors).to.have.property("currency");
+          pm.expect(json.validationErrors).to.have.property("siteDomain");
+      });
+    language: text/javascript
+order: 7000

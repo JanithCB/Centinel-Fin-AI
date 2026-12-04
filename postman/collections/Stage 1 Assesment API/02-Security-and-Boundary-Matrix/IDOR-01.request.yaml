@@ -1,0 +1,33 @@
+$kind: http-request
+name: "IDOR-01: Parent cannot create a family for another parentUserId"
+url: "{{baseUrl}}/api/v1/families"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |
+    {
+      "name": "Unauthorized Family Attempt",
+      "parentUserId": 999999
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{parentJwt}}"
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("IDOR-01: Cross-user family creation is rejected with 403 Forbidden", function () {
+          pm.response.to.have.status(403);
+      });
+
+      const json = pm.response.json();
+
+      pm.test("IDOR-01: ApiErrorResponse contains status 403, correlationId, and non-empty message", function () {
+          pm.expect(json.status).to.eql(403);
+          pm.expect(json.correlationId).to.be.a("string").and.not.be.empty;
+          pm.expect(json.message).to.be.a("string").and.not.be.empty;
+      });
+    language: text/javascript
+order: 6000

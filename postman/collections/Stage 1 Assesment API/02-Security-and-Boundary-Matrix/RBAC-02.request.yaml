@@ -1,0 +1,18 @@
+$kind: http-request
+name: "RBAC-02: Child cannot self-approve a purchase request"
+url: "{{baseUrl}}/api/v1/purchase-requests/{{purchaseRequestId}}/approve"
+method: POST
+headers:
+  Content-Type: application/json
+auth:
+  type: bearer
+  credentials:
+    token: "{{childJwt}}"
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("RBAC-02: Child is blocked from approving purchase requests with 403 Forbidden", function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 5000

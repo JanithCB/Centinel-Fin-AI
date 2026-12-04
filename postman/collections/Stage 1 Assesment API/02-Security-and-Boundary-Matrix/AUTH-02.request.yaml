@@ -1,0 +1,16 @@
+$kind: http-request
+name: "AUTH-02: Reject tampered JWT via JWKS verification"
+url: "{{baseUrl}}/api/v1/purchase-requests/family"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "eyJ.fake.sig"
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("AUTH-02: Tampered/forged JWT is rejected with 401 Unauthorized", function () {
+          pm.response.to.have.status(401);
+      });
+    language: text/javascript
+order: 2000

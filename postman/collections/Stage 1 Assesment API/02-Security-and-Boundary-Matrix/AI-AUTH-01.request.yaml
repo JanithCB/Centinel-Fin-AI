@@ -1,0 +1,25 @@
+$kind: http-request
+name: "AI-AUTH-01: Block unauthenticated access to Layer 3 AI gateway"
+url: "{{baseUrl}}/api/v1/ai/extract-commerce-context"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |
+    {
+      "url": "https://www.amazon.com/dp/B09TEST123",
+      "hostname": "amazon.com",
+      "pageTitle": "Wireless Headphones - Amazon",
+      "pageModeHint": "PRODUCT",
+      "currencyHint": "USD",
+      "visibleSnapshot": "Wireless Headphones Price: $49.99 Add to Cart"
+    }
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("AI-AUTH-01: Unauthenticated AI gateway call is rejected with 401 Unauthorized", function () {
+          pm.response.to.have.status(401);
+      });
+    language: text/javascript
+order: 3000
