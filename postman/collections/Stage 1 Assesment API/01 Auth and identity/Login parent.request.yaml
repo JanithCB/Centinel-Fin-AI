@@ -1,0 +1,80 @@
+$kind: http-request
+url: "{{supabaseUrl}}/auth/v1/token?grant_type=password"
+method: POST
+headers:
+  apikey: "{{supabaseAnonKey}}"
+  Content-Type: application/json
+queryParams:
+  grant_type: password
+body:
+  type: json
+  content: "{\r
+
+    \  \"email\": \"{{parentEmail}}\",\r
+
+    \  \"password\": \"{{parentPassword}}\"\r
+
+    }"
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"HTTP 200 OK\", function () {\r
+
+      \    pm.response.to.have.status(200);\r
+
+      });\r
+
+      \r
+
+      pm.test(\"Response time is under 2000ms\", function () {\r
+
+      \    pm.expect(pm.response.responseTime).to.be.below(2000);\r
+
+      });\r
+
+      \r
+
+      const json = pm.response.json();\r
+
+      \r
+
+      pm.test(\"access_token is a valid 3-segment JWT\", function () {\r
+
+      \    pm.expect(json.access_token).to.be.a(\"string\").and.not.be.empty;\r
+
+      \    const segments = json.access_token.split(\".\");\r
+
+      \    pm.expect(segments).to.have.lengthOf(3);\r
+
+      \    segments.forEach(seg => pm.expect(seg).to.not.be.empty);\r
+
+      });\r
+
+      \r
+
+      pm.test(\"Decoded JWT payload has aud='authenticated' and future exp\", function () {\r
+
+      \    const base64Url = json.access_token.split(\".\")[1];\r
+
+      \    const base64 = base64Url.replace(/-/g, \"+\").replace(/_/g, \"/\");\r
+
+      \    const padded = base64.padEnd(base64.length + (4 - (base64.length % 4)) % 4, \"=\");\r
+
+      \    const payload = JSON.parse(atob(padded));\r
+
+      \r
+
+      \    pm.expect(payload.aud).to.eql(\"authenticated\");\r
+
+      \    const nowSec = Math.floor(Date.now() / 1000);\r
+
+      \    pm.expect(payload.exp).to.be.a(\"number\").and.be.above(nowSec);\r
+
+      });\r
+
+      \r
+
+      pm.environment.set(\"parentJwt\", json.access_token);\r
+
+      console.log(\"Saved parentJwt to environment.\");"
+    language: text/javascript
+order: 1000

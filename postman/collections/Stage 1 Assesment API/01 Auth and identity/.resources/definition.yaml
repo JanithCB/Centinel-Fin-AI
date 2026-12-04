@@ -1,0 +1,66 @@
+$kind: collection
+scripts:
+  - type: http:beforeRequest
+    code: "// Skip JWT check for the Supabase login requests themselves\r
+
+      const reqUrl = pm.request.url.toString();\r
+
+      if (reqUrl.includes(\"/auth/v1/token\")) {\r
+
+      \    return;\r
+
+      }\r
+
+      \r
+
+      // Detect whether this request uses parentJwt or childJwt\r
+
+      const isChildRequest = pm.info.requestName.toLowerCase().includes(\"child\");\r
+
+      const tokenVar = isChildRequest ? \"childJwt\" : \"parentJwt\";\r
+
+      const token = pm.environment.get(tokenVar);\r
+
+      \r
+
+      if (!token || token.split(\".\").length !== 3) {\r
+
+      \    console.warn(`[PRE-REQUEST WARNING] ${tokenVar} is missing or malformed. Run \"${isChildRequest ? \"Login Child\" : \"Login Parent\"}\" first!`);\r
+
+      \    return;\r
+
+      }\r
+
+      \r
+
+      try {\r
+
+      \    const base64Url = token.split(\".\")[1];\r
+
+      \    const base64 = base64Url.replace(/-/g, \"+\").replace(/_/g, \"/\");\r
+
+      \    const padded = base64.padEnd(base64.length + (4 - (base64.length % 4)) % 4, \"=\");\r
+
+      \    const payload = JSON.parse(atob(padded));\r
+
+      \    const nowSec = Math.floor(Date.now() / 1000);\r
+
+      \r
+
+      \    if (!payload.exp || payload.exp <= nowSec) {\r
+
+      \        console.warn(`[PRE-REQUEST WARNING] ${tokenVar} is EXPIRED (exp=${payload.exp}, now=${nowSec}). Re-run login to refresh!`);\r
+
+      \    } else {\r
+
+      \        console.log(`[PRE-REQUEST OK] ${tokenVar} is valid for ${payload.exp - nowSec}s more.`);\r
+
+      \    }\r
+
+      } catch (err) {\r
+
+      \    console.warn(`[PRE-REQUEST WARNING] Failed to decode ${tokenVar}: ${err.message}`);\r
+
+      }"
+    language: text/javascript
+order: 1000

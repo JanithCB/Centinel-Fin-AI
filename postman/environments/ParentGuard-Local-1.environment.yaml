@@ -3,7 +3,7 @@ values:
   - key: baseURL
     value: ''
   - key: supabaseUrl
-    value: ''
+    value: 'https://bllntgtyksncfahhdxga.supabase.co'
   - key: supabaseApiKey
     value: ''
   - key: parentToken
