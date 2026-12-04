@@ -1,4 +1,12 @@
 $kind: http-request
-url: ""
-method: GET
+url: "{{baseURL}}/api/v1/users/purchase-requests/family"
+method: POST
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"Unauthenticated call rejected with 401 unauthoraized\", function(){\r
+
+      \    pm.response.to.have.status(401);\r
+
+      })"
+    language: text/javascript
 order: 2000

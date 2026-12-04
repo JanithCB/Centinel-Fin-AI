@@ -1,0 +1,34 @@
+$kind: http-request
+url: "{{baseUrl}}/api/v1/users/me"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{parentJwt}}"
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"Status is 200 OK\", function () {\r
+
+      \    pm.response.to.have.status(200);\r
+
+      });\r
+
+      \r
+
+      const json = pm.response.json();\r
+
+      \r
+
+      pm.test(\"Parent ID matches registered parentUserId\", function () {\r
+
+      \    pm.expect(json.id).to.eql(Number(pm.environment.get(\"parentUserId\")));\r
+
+      \    pm.expect(json.role).to.eql(\"PARENT\");\r
+
+      });\r
+
+      \r
+
+      pm.environment.set(\"parentUserId\", json.id);"
+    language: text/javascript
+order: 4000

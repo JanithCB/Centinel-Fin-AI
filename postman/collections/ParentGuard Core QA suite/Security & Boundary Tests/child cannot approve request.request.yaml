@@ -1,4 +1,16 @@
 $kind: http-request
-url: ""
+url: "{{baseURL}}/api/v1/purchase-requests/{{requestId}}/approve"
 method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{childToken}}"
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"Access Denied: Child blocked with 403 Forbidden\", function() {\r
+
+      \    pm.response.to.have.status(403);\r
+
+      })"
+    language: text/javascript
 order: 1000

@@ -1,0 +1,52 @@
+$kind: http-request
+name: Register/ Sync parent
+url: "{{baseUrl}}/api/v1/users/register"
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"role\": \"PARENT\",\r
+
+    \  \"displayName\": \"Janith Appachchi\"\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: "{{parentJwt}}"
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"Status is 201 Created (or 200 OK)\", function () {\r
+
+      \    pm.expect(pm.response.code).to.be.oneOf([200, 201]);\r
+
+      });\r
+
+      \r
+
+      const json = pm.response.json();\r
+
+      \r
+
+      pm.test(\"Response contains valid PARENT user profile\", function () {\r
+
+      \    pm.expect(json.id).to.be.a(\"number\");\r
+
+      \    pm.expect(json.role).to.eql(\"PARENT\");\r
+
+      \    pm.expect(json.email).to.eql(pm.environment.get(\"parentEmail\"));\r
+
+      });\r
+
+      \r
+
+      pm.environment.set(\"parentUserId\", json.id);\r
+
+      if (json.familyId) {\r
+
+      \    pm.environment.set(\"familyId\", json.familyId);\r
+
+      }"
+    language: text/javascript
+order: 3000

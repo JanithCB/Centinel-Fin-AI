@@ -1,4 +1,28 @@
 $kind: http-request
-url: ""
+url: "{{baseURL}}/api/v1/security/public-key"
 method: GET
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"Status code is 200 OK\", function () {\r
+
+      \    pm.response.to.have.status(200);\r
+
+      });\r
+
+      \r
+
+      pm.test(\"Exposes valid RSA-2048 and SHA256withRSA public key\", function () {\r
+
+      \    const json = pm.response.json();\r
+
+      \    pm.expect(json.algorithm).to.eql(\"RSA-2048\");\r
+
+      \    pm.expect(json.signatureAlgorithm).to.eql(\"SHA256withRSA\");\r
+
+      \    pm.expect(json.publicKeyBase64).to.be.a(\"string\").and.not.empty;\r
+
+      \    pm.expect(json.publicKeyPem).to.include(\"BEGIN PUBLIC KEY\");\r
+
+      });"
+    language: text/javascript
 order: 6000

@@ -1,4 +1,38 @@
 $kind: http-request
-url: ""
+url: "{{baseURL}}/api/v1/purchase-requests/{{requestId}}/approve"
 method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{parentToken}}"
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"Status code is 200 OK\", function () {\r
+
+      \    pm.response.to.have.status(200);\r
+
+      });\r
+
+      \r
+
+      const res = pm.response.json();\r
+
+      pm.test(\"Request transitioned to APPROVED with timestamp\", function () {\r
+
+      \    pm.expect(res.status).to.eql(\"APPROVED\");\r
+
+      \    pm.expect(res.decidedAt).to.not.be.null;\r
+
+      });\r
+
+      \r
+
+      pm.test(\"Asymmetric RSA-2048 digital signature is present and non-empty\", function () {\r
+
+      \    pm.expect(res.rsaSignature).to.be.a(\"string\").and.not.empty;\r
+
+      \    console.log(\"Verified RSA Signature:\", res.rsaSignature);\r
+
+      });"
+    language: text/javascript
 order: 5000

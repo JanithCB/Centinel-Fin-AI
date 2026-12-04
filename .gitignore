@@ -35,6 +35,7 @@ build/
 # Environment Variables
 .env
 .env.local
+postman/environments/Assesment LOCAL.environment.yaml
 
 ### Frontend / Node / Next.js ###
 node_modules/
